@@ -9,8 +9,13 @@ export async function GET(req: NextRequest) {
     const rawCount = Number(searchParams.get('count') || 15);
     const count = Number.isFinite(rawCount) ? Math.min(Math.max(rawCount, 5), 50) : 15;
 
-    const supabaseUrl = https://ppsvpaurnsxoathmlzzc.supabase.co/rest/v1/;
-    const supabaseAnonKey = sb_publishable_LHnlqVzwQnsaRs80HFk4gg_KdZtSiQA;
+    const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ppsvpaurnsxoathmlzzc.supabase.co/rest/v1/')
+      .trim()
+      .replace(/\/rest\/v1\/?$/, '')
+      .replace(/\/+$/, '');
+    const supabaseAnonKey = (
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_LHnlqVzwQnsaRs80HFk4gg_KdZtSiQA'
+    ).trim();
 
     if (!supabaseUrl || !supabaseAnonKey) {
       return NextResponse.json(
