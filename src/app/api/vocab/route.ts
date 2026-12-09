@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,47 +9,53 @@ export async function GET(req: NextRequest) {
     const rawCount = Number(searchParams.get('count') || 15);
     const count = Number.isFinite(rawCount) ? Math.min(Math.max(rawCount, 5), 50) : 15;
 
-    const sheetUrl = process.env.GOOGLE_SHEET_VOCAB_URL;
-    if (!sheetUrl) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseAnonKey) {
       return NextResponse.json(
-        { error: 'Thiếu cấu hình biến môi trường GOOGLE_SHEET_VOCAB_URL' },
+        { error: 'Thiếu cấu hình biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY' },
         { status: 500 }
       );
     }
 
-    const res = await fetch(sheetUrl, { cache: 'no-store' });
-    if (!res.ok) {
+    const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+    let query = supabase
+      .from('vocab_items')
+      .select('id, level, pos, german, form2, form3, vietnamese, example, note');
+
+    if (level !== 'ALL') {
+      query = query.ilike('level', level);
+    }
+    if (pos !== 'ALL') {
+      query = query.ilike('pos', pos);
+    }
+
+    const { data: rawItems, error } = await query;
+
+    if (error) {
       return NextResponse.json(
-        { error: `Không tải được dữ liệu từ Google Sheet (HTTP ${res.status})` },
+        { error: `Lỗi truy vấn Supabase: ${error.message}` },
         { status: 502 }
       );
     }
 
-    const rawData = await res.json();
-    const rawItems = Array.isArray(rawData)
-      ? rawData
-      : Array.isArray(rawData?.items)
-        ? rawData.items
-        : null;
-
-    if (!rawItems) {
-      return NextResponse.json(
-        { error: 'Dữ liệu trả về từ Google Sheet không đúng định dạng danh sách' },
-        { status: 502 }
-      );
-    }
-
-    const filtered = rawItems
+    const filtered = (rawItems || [])
       .map((item: any) => ({
-        ...item,
-        german: typeof item?.german === 'string' ? item.german.trim() : '',
-        vietnamese: typeof item?.vietnamese === 'string' ? item.vietnamese.trim() : '',
+        id: item.id,
         level: typeof item?.level === 'string' ? item.level.trim().toUpperCase() : '',
-        pos: typeof item?.pos === 'string' ? item.pos.trim().toUpperCase() : '',
+        pos: typeof item?.pos === 'string' ? item.pos.trim() : '',
+        german: typeof item?.german === 'string' ? item.german.trim() : '',
+        form2: typeof item?.form2 === 'string' ? item.form2.trim() : '',
+        form3: typeof item?.form3 === 'string' ? item.form3.trim() : '',
+        vietnamese: typeof item?.vietnamese === 'string' ? item.vietnamese.trim() : '',
+        example: typeof item?.example === 'string' ? item.example.trim() : '',
+        note: typeof item?.note === 'string' ? item.note.trim() : '',
       }))
-      .filter((item: any) => {
+      .filter((item) => {
         const okLevel = level === 'ALL' || item.level === level;
-        const okPos = pos === 'ALL' || item.pos === pos;
+        const okPos = pos === 'ALL' || item.pos.toUpperCase() === pos;
         return okLevel && okPos && Boolean(item.german) && Boolean(item.vietnamese);
       });
 
@@ -58,7 +65,7 @@ export async function GET(req: NextRequest) {
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
-    const questions = pool.slice(0, count).map((item: any, idx: number) => {
+    const questions = pool.slice(0, count).map((item, idx) => {
       const mode = idx % 3;
       let typeLabel = 'Dịch Đức – Việt';
       let prompt = `Dịch sang tiếng Việt (nêu rõ sắc thái/loại từ nếu cần): "${item.german}"`;
@@ -86,7 +93,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || 'Lỗi máy chủ khi tải từ vựng' },
+      { error: err?.message || 'Lỗi máy chủ khi tải từ vựng từ Supabase' },
       { status: 500 }
     );
   }
