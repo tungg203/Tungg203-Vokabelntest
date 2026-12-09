@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
     const rawCount = Number(searchParams.get('count') || 15);
     const count = Number.isFinite(rawCount) ? Math.min(Math.max(rawCount, 5), 50) : 15;
 
-    const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ppsvpaurnsxoathmlzzc.supabase.co/rest/v1/')
+    const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://ppsvpaurnsxoathmlzzc.supabase.co')
       .trim()
       .replace(/\/rest\/v1\/?$/, '')
       .replace(/\/+$/, '');
