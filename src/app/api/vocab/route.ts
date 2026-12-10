@@ -40,11 +40,10 @@ function pickFrom<T>(arr: T[], seed: number): T {
   return arr[Math.abs(seed) % arr.length];
 }
 
-function buildDiverseLueckentext(item: VocabItem, seed: number) {
+function buildLueckentextQuestion(item: VocabItem, seed: number) {
   const cleanGerman = item.german.trim();
   const posLower = item.pos.toLowerCase();
 
-  // Bỏ mạo từ cơ bản hoặc "sich" để tăng khả năng khớp với từ trong câu ví dụ
   const strippedWord = cleanGerman
     .replace(/^(der|die|das|ein|eine|einen|einem|einer)\s+/i, '')
     .replace(/^sich\s+/i, '')
@@ -56,7 +55,6 @@ function buildDiverseLueckentext(item: VocabItem, seed: number) {
       ? rawSentences.map((_, i) => rawSentences[(i + seed) % rawSentences.length])
       : [];
 
-  // Ưu tiên khớp từ dài/đầy đủ trước, đổi thứ tự nhẹ theo seed để đa dạng dạng từ bị ẩn
   const baseCandidates = Array.from(
     new Set([cleanGerman, strippedWord, item.form2, item.form3].filter((v) => v && v !== '-'))
   ).sort((a, b) => b.length - a.length);
@@ -85,8 +83,10 @@ function buildDiverseLueckentext(item: VocabItem, seed: number) {
 
         return {
           matchedExample: true,
+          questionType: 'lueckentext' as const,
           typeLabel: 'Lückentext',
           expectedAnswer: match[0],
+          maskedSentence,
           prompt:
             `Điền từ/cụm từ thích hợp vào chỗ trống (______):\n` +
             `"${maskedSentence}"\n` +
@@ -97,7 +97,6 @@ function buildDiverseLueckentext(item: VocabItem, seed: number) {
     }
   }
 
-  // Fallback: tự tạo câu mẫu đa dạng theo loại từ khi không có câu ví dụ khớp
   const nounTemplates = [
     `Heute brauche ich ______ (${item.vietnamese}) für den Alltag.`,
     `Im Kurs besprechen wir das Thema ______ (${item.vietnamese}).`,
@@ -145,12 +144,35 @@ function buildDiverseLueckentext(item: VocabItem, seed: number) {
 
   return {
     matchedExample: false,
+    questionType: 'lueckentext' as const,
     typeLabel: 'Lückentext',
     expectedAnswer: answerTarget,
+    maskedSentence: chosenTemplate,
     prompt:
       `Điền từ tiếng Đức vào chỗ trống (______):\n` +
       `"${chosenTemplate}"` +
       (item.note ? `\nGợi ý: ${item.note}` : ''),
+  };
+}
+
+function buildStandardQuestion(item: VocabItem, idx: number) {
+  const subMode = idx % 3;
+  let typeLabel = 'Dịch Đức – Việt';
+  let prompt = `Dịch sang tiếng Việt (nêu rõ sắc thái/loại từ nếu cần): "${item.german}"`;
+
+  if (subMode === 1) {
+    typeLabel = 'Dịch Việt – Đức';
+    prompt = `Dịch sang tiếng Đức (kèm Artikel + Plural nếu là danh từ, hoặc 3 dạng nếu là động từ): "${item.vietnamese}"`;
+  } else if (subMode === 2) {
+    typeLabel = 'Đặt câu ứng dụng';
+    prompt = `Đặt một câu tiếng Đức hoàn chỉnh với: "${item.german}" (${item.vietnamese})`;
+  }
+
+  return {
+    questionType: 'standard' as const,
+    typeLabel,
+    expectedAnswer: subMode === 0 ? item.vietnamese : item.german,
+    prompt,
   };
 }
 
@@ -159,7 +181,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const level = (searchParams.get('level') || 'ALL').trim().toUpperCase();
     const pos = (searchParams.get('pos') || 'ALL').trim().toUpperCase();
-    const modeFilter = (searchParams.get('mode') || 'all').trim().toLowerCase();
+    const mode = (searchParams.get('mode') || 'standard').trim().toLowerCase();
     const rawCount = Number(searchParams.get('count') || 15);
     const count = Number.isFinite(rawCount) ? Math.min(Math.max(rawCount, 5), 50) : 15;
 
@@ -233,52 +255,49 @@ export async function GET(req: NextRequest) {
 
     const runSeed = Math.floor(Math.random() * 1000);
 
-    // Nếu chọn mode=lueckentext, ưu tiên các từ tạo được câu ví dụ đục lỗ lên đầu
+    // Khi chọn chế độ riêng Lückentext, ưu tiên các từ khớp được câu ví dụ lên đầu
     const orderedPool =
-      modeFilter === 'lueckentext'
+      mode === 'lueckentext'
         ? [
-            ...pool.filter((item, idx) => buildDiverseLueckentext(item, idx + runSeed).matchedExample),
             ...pool.filter(
-              (item, idx) => !buildDiverseLueckentext(item, idx + runSeed).matchedExample
+              (item, idx) => buildLueckentextQuestion(item, idx + runSeed).matchedExample
+            ),
+            ...pool.filter(
+              (item, idx) => !buildLueckentextQuestion(item, idx + runSeed).matchedExample
             ),
           ]
         : pool;
 
     const questions = orderedPool.slice(0, count).map((item, idx) => {
-      const isLueckentext = modeFilter === 'lueckentext' || (modeFilter === 'all' && idx % 4 === 3);
+      const useLueckentext =
+        mode === 'lueckentext' || (mode === 'all' && idx % 4 === 3);
 
-      if (isLueckentext) {
-        const luecke = buildDiverseLueckentext(item, idx + runSeed);
+      if (useLueckentext) {
+        const luecke = buildLueckentextQuestion(item, idx + runSeed);
         return {
           questionNumber: idx + 1,
+          questionType: luecke.questionType,
           typeLabel: luecke.typeLabel,
           vocab: item,
           expectedAnswer: luecke.expectedAnswer,
+          maskedSentence: luecke.maskedSentence,
           prompt: luecke.prompt,
         };
       }
 
-      const subMode = idx % 3;
-      let typeLabel = 'Dịch Đức – Việt';
-      let prompt = `Dịch sang tiếng Việt (nêu rõ sắc thái/loại từ nếu cần): "${item.german}"`;
-
-      if (subMode === 1) {
-        typeLabel = 'Dịch Việt – Đức';
-        prompt = `Dịch sang tiếng Đức (kèm Artikel + Plural nếu là danh từ, hoặc 3 dạng nếu là động từ): "${item.vietnamese}"`;
-      } else if (subMode === 2) {
-        typeLabel = 'Đặt câu ứng dụng';
-        prompt = `Đặt một câu tiếng Đức hoàn chỉnh với: "${item.german}" (${item.vietnamese})`;
-      }
-
+      const std = buildStandardQuestion(item, idx);
       return {
         questionNumber: idx + 1,
-        typeLabel,
+        questionType: std.questionType,
+        typeLabel: std.typeLabel,
         vocab: item,
-        prompt,
+        expectedAnswer: std.expectedAnswer,
+        prompt: std.prompt,
       };
     });
 
     return NextResponse.json({
+      mode,
       questions,
       vocabList: pool,
       totalPool: filtered.length,
