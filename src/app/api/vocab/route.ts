@@ -74,7 +74,7 @@ function buildLueckentextQuestion(item: VocabItem, seed: number) {
 
       if (match) {
         const maskedSentence = sentence.replace(regex, '______');
-        
+
         return {
           matchedExample: true,
           questionType: 'lueckentext' as const,
@@ -84,8 +84,7 @@ function buildLueckentextQuestion(item: VocabItem, seed: number) {
           prompt:
             `Điền từ/cụm từ thích hợp vào chỗ trống (______):\n` +
             `"${maskedSentence}"\n` +
-            `Nghĩa: ${item.vietnamese}` +
-            (metaHints ? `\n(${metaHints})` : ''),
+            `Nghĩa: ${item.vietnamese}`,
         };
       }
     }
@@ -144,8 +143,7 @@ function buildLueckentextQuestion(item: VocabItem, seed: number) {
     maskedSentence: chosenTemplate,
     prompt:
       `Điền từ tiếng Đức vào chỗ trống (______):\n` +
-      `"${chosenTemplate}"` +
-      (item.note ? `\nGợi ý: ${item.note}` : ''),
+      `"${chosenTemplate}"`,
   };
 }
 
