@@ -564,7 +564,9 @@ export default function VokabelntestPage() {
                   Câu {currentIdx + 1} / {questions.length} · {currentQ.typeLabel}
                 </span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-800">
-                  {currentQ.vocab.level} · {currentQ.vocab.pos}
+                  {isCurrentLueckentext && !results
+                    ? currentQ.vocab.level
+                    : `${currentQ.vocab.level} · ${currentQ.vocab.pos}`}
                 </span>
               </div>
 
@@ -623,6 +625,21 @@ export default function VokabelntestPage() {
                   <p>
                     <strong>Đáp án nên nhớ:</strong> {currentResult.recommended_answer}
                   </p>
+                  {(currentQ.vocab.pos || currentQ.vocab.note) && (
+                    <p className="text-xs opacity-90">
+                      {currentQ.vocab.pos && (
+                        <span>
+                          <strong>Loại từ:</strong> {currentQ.vocab.pos}
+                        </span>
+                      )}
+                      {currentQ.vocab.pos && currentQ.vocab.note && <span> • </span>}
+                      {currentQ.vocab.note && (
+                        <span>
+                          <strong>Ghi chú:</strong> {currentQ.vocab.note}
+                        </span>
+                      )}
+                    </p>
+                  )}
                   {currentQ.vocab.example && (
                     <div className="flex items-center justify-between gap-2 pt-1 text-xs opacity-85">
                       <span>

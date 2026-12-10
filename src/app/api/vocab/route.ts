@@ -74,13 +74,7 @@ function buildLueckentextQuestion(item: VocabItem, seed: number) {
 
       if (match) {
         const maskedSentence = sentence.replace(regex, '______');
-        const metaHints = [
-          item.pos ? `Loại từ: ${item.pos}` : '',
-          item.note ? `Ghi chú: ${item.note}` : '',
-        ]
-          .filter(Boolean)
-          .join(' • ');
-
+        
         return {
           matchedExample: true,
           questionType: 'lueckentext' as const,
