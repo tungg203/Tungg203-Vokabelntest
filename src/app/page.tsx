@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import AuthBar from '@/components/AuthBar';
 import { supabase } from '@/lib/supabase';
@@ -44,7 +44,7 @@ type TestHistoryItem = {
   created_at: string;
 };
 
-type AppMode = 'exam' | 'lueckentext' | 'flashcard';
+type AppMode = 'exam' | 'lueckentext' | 'flashcard' | 'lookup';
 
 const LEVELS = ['ALL', 'A1', 'A2', 'B1', 'B1+', 'B2'];
 const POS_LIST = [
@@ -117,6 +117,12 @@ export default function VokabelntestPage() {
   const [flipped, setFlipped] = useState(false);
   const [masteredWords, setMasteredWords] = useState<string[]>([]);
   const [testHistory, setTestHistory] = useState<TestHistoryItem[]>([]);
+
+  // State cho chế độ Tra cứu qua Gemini & tự lưu DB
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupItem, setLookupItem] = useState<VocabItem | null>(null);
+  const [lookupDbStatus, setLookupDbStatus] = useState<'inserted' | 'exists' | null>(null);
 
   const currentQ = questions[currentIdx];
   const isQuizMode = mode === 'exam' || mode === 'lueckentext';
@@ -239,6 +245,35 @@ export default function VokabelntestPage() {
       setErrorMsg(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLookupWord = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const q = lookupQuery.trim();
+    if (!q || lookupLoading) return;
+
+    setLookupLoading(true);
+    setErrorMsg('');
+
+    try {
+      const res = await fetch('/api/vocab-lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q }),
+      });
+
+      const rawText = await res.text();
+      if (!rawText) throw new Error('Máy chủ trả về dữ liệu tra cứu rỗng.');
+      const data = JSON.parse(rawText);
+
+      if (!res.ok) throw new Error(data.error || 'Lỗi tra cứu từ');
+      setLookupItem(data.vocab);
+      setLookupDbStatus(data.dbStatus);
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setLookupLoading(false);
     }
   };
 
@@ -402,12 +437,12 @@ export default function VokabelntestPage() {
           <div className="space-y-1">
             <h1 className="text-2xl font-bold text-slate-900">Tungg203 — Vokabelntest</h1>
             <p className="text-sm text-slate-600">
-              Học Flashcard, Lückentext &amp; luyện đề ngẫu nhiên từ (A1–B2)
+              Học Flashcard, Lückentext, Tra cứu &amp; luyện đề ngẫu nhiên từ (A1–B2)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Chuyển chế độ Làm bài / Lückentext / Flashcard */}
+            {/* Chuyển chế độ Làm bài / Lückentext / Flashcard / Tra cứu */}
             <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1 text-sm font-semibold">
               <button
                 type="button"
@@ -442,6 +477,17 @@ export default function VokabelntestPage() {
               >
                 Flashcard
               </button>
+              <button
+                type="button"
+                onClick={() => switchMode('lookup')}
+                className={`rounded-md px-3 py-1.5 transition ${
+                  mode === 'lookup'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                Tra cứu
+              </button>
             </div>
 
             {/* Thanh tài khoản Supabase */}
@@ -450,70 +496,72 @@ export default function VokabelntestPage() {
         </header>
 
         {/* Bộ lọc tạo đề / bộ thẻ */}
-        <section className="grid grid-cols-1 gap-3 rounded-xl border border-slate-300 bg-white p-4 shadow-xs sm:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Trình độ</label>
-            <select
-              value={level}
-              onChange={(e) => setLevel(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
-            >
-              {LEVELS.map((l) => (
-                <option key={l} value={l} className="bg-white text-slate-900">
-                  {l === 'ALL' ? 'Tất cả (A1–B2)' : l}
-                </option>
-              ))}
-            </select>
-          </div>
+        {mode !== 'lookup' && (
+          <section className="grid grid-cols-1 gap-3 rounded-xl border border-slate-300 bg-white p-4 shadow-xs sm:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Trình độ</label>
+              <select
+                value={level}
+                onChange={(e) => setLevel(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
+              >
+                {LEVELS.map((l) => (
+                  <option key={l} value={l} className="bg-white text-slate-900">
+                    {l === 'ALL' ? 'Tất cả (A1–B2)' : l}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Loại từ</label>
-            <select
-              value={pos}
-              onChange={(e) => setPos(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
-            >
-              {POS_LIST.map((p) => (
-                <option key={p} value={p} className="bg-white text-slate-900">
-                  {p === 'ALL' ? 'Tất cả 8 nhóm' : p}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Loại từ</label>
+              <select
+                value={pos}
+                onChange={(e) => setPos(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
+              >
+                {POS_LIST.map((p) => (
+                  <option key={p} value={p} className="bg-white text-slate-900">
+                    {p === 'ALL' ? 'Tất cả 8 nhóm' : p}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {mode === 'flashcard' ? 'Số thẻ' : 'Số câu'}
-            </label>
-            <select
-              value={count}
-              onChange={(e) => setCount(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
-            >
-              {[5, 10, 15, 20].map((n) => (
-                <option key={n} value={n} className="bg-white text-slate-900">
-                  {n} {mode === 'flashcard' ? 'thẻ' : 'câu'}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                {mode === 'flashcard' ? 'Số thẻ' : 'Số câu'}
+              </label>
+              <select
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
+              >
+                {[5, 10, 15, 20].map((n) => (
+                  <option key={n} value={n} className="bg-white text-slate-900">
+                    {n} {mode === 'flashcard' ? 'thẻ' : 'câu'}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="flex items-end">
-            <button
-              onClick={handleGenerateExam}
-              disabled={loading || submitting}
-              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              {loading
-                ? 'Đang tải...'
-                : mode === 'flashcard'
-                  ? 'Lấy bộ thẻ random'
-                  : mode === 'lueckentext'
-                    ? 'Tạo bài Lückentext'
-                    : 'Ra đề random'}
-            </button>
-          </div>
-        </section>
+            <div className="flex items-end">
+              <button
+                onClick={handleGenerateExam}
+                disabled={loading || submitting}
+                className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {loading
+                  ? 'Đang tải...'
+                  : mode === 'flashcard'
+                    ? 'Lấy bộ thẻ random'
+                    : mode === 'lueckentext'
+                      ? 'Tạo bài Lückentext'
+                      : 'Ra đề random'}
+              </button>
+            </div>
+          </section>
+        )}
 
         {errorMsg && (
           <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">
@@ -882,6 +930,92 @@ export default function VokabelntestPage() {
               </div>
             )}
           </div>
+        )}
+
+        {/* CHẾ ĐỘ 4: TRA CỨU TỪ QUA GEMINI & TỰ LƯU DB */}
+        {mode === 'lookup' && (
+          <section className="space-y-4 rounded-xl border border-slate-300 bg-white p-6 shadow-sm">
+            <form onSubmit={handleLookupWord} className="flex gap-2">
+              <input
+                type="text"
+                value={lookupQuery}
+                onChange={(e) => setLookupQuery(e.target.value)}
+                placeholder="Nhập từ tiếng Đức cần tra (vd: sich einigen, die Rückmeldung, vermeiden)..."
+                className="flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={lookupLoading}
+                className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {lookupLoading ? 'Đang tra...' : 'Tra cứu'}
+              </button>
+            </form>
+
+            {lookupItem && (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xl font-bold text-slate-900">
+                      {lookupItem.german}
+                    </span>
+                    <span className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-800">
+                      {lookupItem.level} · {lookupItem.pos}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        lookupDbStatus === 'inserted'
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {lookupDbStatus === 'inserted'
+                        ? 'Đã thêm mới vào DB'
+                        : 'Đã có trong DB'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => speakGerman(lookupItem.german)}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      Nghe từ
+                    </button>
+                  </div>
+                </div>
+
+                <p>
+                  <strong>Nghĩa:</strong> {lookupItem.vietnamese}
+                </p>
+                <p>
+                  <strong>Dạng 2 / Dạng 3:</strong> {lookupItem.form2} | {lookupItem.form3}
+                </p>
+
+                {lookupItem.example && (
+                  <div className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3">
+                    <p>
+                      <strong>Ví dụ:</strong> <em>{lookupItem.example}</em>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => speakGerman(lookupItem.example)}
+                      className="shrink-0 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      Nghe câu
+                    </button>
+                  </div>
+                )}
+
+                {lookupItem.note && (
+                  <p className="text-xs text-slate-600">
+                    <strong>Ghi chú:</strong> {lookupItem.note}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
         )}
       </main>
     </div>
