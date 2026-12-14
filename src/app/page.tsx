@@ -44,7 +44,23 @@ type TestHistoryItem = {
   created_at: string;
 };
 
-type AppMode = 'exam' | 'lueckentext' | 'flashcard' | 'lookup';
+type GrammarErrorDetail = {
+  original: string;
+  correction: string;
+  rule: string;
+  explanation: string;
+};
+
+type GrammarCheckResult = {
+  is_correct: boolean;
+  overall_assessment: string;
+  corrected_text: string;
+  natural_alternative: string;
+  errors: GrammarErrorDetail[];
+  summary_note: string;
+};
+
+type AppMode = 'exam' | 'lueckentext' | 'flashcard' | 'lookup' | 'grammar';
 
 const LEVELS = ['ALL', 'A1', 'A2', 'B1', 'B1+', 'B2'];
 const POS_LIST = [
@@ -124,8 +140,15 @@ export default function VokabelntestPage() {
   const [lookupItem, setLookupItem] = useState<VocabItem | null>(null);
   const [lookupDbStatus, setLookupDbStatus] = useState<'inserted' | 'exists' | null>(null);
 
+  // State cho chế độ Kiểm tra ngữ pháp
+  const [grammarInput, setGrammarInput] = useState('');
+  const [grammarLoading, setGrammarLoading] = useState(false);
+  const [grammarResult, setGrammarResult] = useState<GrammarCheckResult | null>(null);
+  const [copiedCorrected, setCopiedCorrected] = useState(false);
+
   const currentQ = questions[currentIdx];
   const isQuizMode = mode === 'exam' || mode === 'lueckentext';
+  const showGeneratorBar = mode === 'exam' || mode === 'lueckentext' || mode === 'flashcard';
 
   // Tải tiến độ Flashcard và lịch sử bài test khi người dùng đăng nhập
   const loadUserProgress = useCallback(async (userId: string) => {
@@ -275,6 +298,42 @@ export default function VokabelntestPage() {
     } finally {
       setLookupLoading(false);
     }
+  };
+
+  const handleCheckGrammar = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const text = grammarInput.trim();
+    if (!text || grammarLoading) return;
+
+    setGrammarLoading(true);
+    setErrorMsg('');
+    setCopiedCorrected(false);
+
+    try {
+      const res = await fetch('/api/grammar-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+
+      const rawText = await res.text();
+      if (!rawText) throw new Error('Máy chủ trả về dữ liệu kiểm tra ngữ pháp rỗng.');
+      const data = JSON.parse(rawText);
+
+      if (!res.ok) throw new Error(data.error || 'Lỗi kiểm tra ngữ pháp');
+      setGrammarResult(data);
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setGrammarLoading(false);
+    }
+  };
+
+  const handleCopyText = async (text: string) => {
+    if (!text || typeof navigator === 'undefined') return;
+    await navigator.clipboard.writeText(text);
+    setCopiedCorrected(true);
+    setTimeout(() => setCopiedCorrected(false), 2000);
   };
 
   const handleSubmit = async () => {
@@ -437,13 +496,13 @@ export default function VokabelntestPage() {
           <div className="space-y-1">
             <h1 className="text-2xl font-bold text-slate-900">Tungg203 — Vokabelntest</h1>
             <p className="text-sm text-slate-600">
-              Học Flashcard, Lückentext, Tra cứu &amp; luyện đề ngẫu nhiên từ (A1–B2)
+              Học Flashcard, Lückentext, Tra cứu, Ngữ pháp &amp; luyện đề ngẫu nhiên (A1–B2)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Chuyển chế độ Làm bài / Lückentext / Flashcard / Tra cứu */}
-            <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1 text-sm font-semibold">
+            {/* Chuyển chế độ Làm bài / Lückentext / Flashcard / Tra cứu / Ngữ pháp */}
+            <div className="inline-flex flex-wrap rounded-lg border border-slate-300 bg-white p-1 text-sm font-semibold">
               <button
                 type="button"
                 onClick={() => switchMode('exam')}
@@ -488,6 +547,17 @@ export default function VokabelntestPage() {
               >
                 Tra cứu
               </button>
+              <button
+                type="button"
+                onClick={() => switchMode('grammar')}
+                className={`rounded-md px-3 py-1.5 transition ${
+                  mode === 'grammar'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                Ngữ pháp
+              </button>
             </div>
 
             {/* Thanh tài khoản Supabase */}
@@ -496,7 +566,7 @@ export default function VokabelntestPage() {
         </header>
 
         {/* Bộ lọc tạo đề / bộ thẻ */}
-        {mode !== 'lookup' && (
+        {showGeneratorBar && (
           <section className="grid grid-cols-1 gap-3 rounded-xl border border-slate-300 bg-white p-4 shadow-xs sm:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Trình độ</label>
@@ -1011,6 +1081,165 @@ export default function VokabelntestPage() {
                 {lookupItem.note && (
                   <p className="text-xs text-slate-600">
                     <strong>Ghi chú:</strong> {lookupItem.note}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* CHẾ ĐỘ 5: KIỂM TRA NGỮ PHÁP QUA GEMINI */}
+        {mode === 'grammar' && (
+          <section className="space-y-4 rounded-xl border border-slate-300 bg-white p-6 shadow-sm">
+            <form onSubmit={handleCheckGrammar} className="space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-700">
+                  Nhập câu hoặc đoạn văn tiếng Đức cần kiểm tra
+                </label>
+                <span className="text-xs text-slate-500">{grammarInput.length} / 2000</span>
+              </div>
+
+              <textarea
+                rows={4}
+                value={grammarInput}
+                onChange={(e) => setGrammarInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCheckGrammar();
+                  }
+                }}
+                placeholder="Ví dụ: Ich habe gestern nach Berlin gefahren, weil ich meine Freunde besuchen wollte..."
+                className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-500">
+                  Mẹo: Nhấn <strong>Ctrl + Enter</strong> để kiểm tra nhanh
+                </span>
+                <div className="flex items-center gap-2">
+                  {grammarInput && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGrammarInput('');
+                        setGrammarResult(null);
+                        setErrorMsg('');
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={grammarLoading || !grammarInput.trim()}
+                    className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {grammarLoading ? 'Đang kiểm tra...' : 'Kiểm tra ngữ pháp'}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {grammarResult && (
+              <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+                {/* Trạng thái tổng quan */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${
+                      grammarResult.is_correct
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : 'bg-rose-100 text-rose-900'
+                    }`}
+                  >
+                    {grammarResult.overall_assessment}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => speakGerman(grammarResult.corrected_text)}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      Nghe câu chuẩn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(grammarResult.corrected_text)}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      {copiedCorrected ? 'Đã chép' : 'Sao chép câu sửa'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Câu đã sửa chuẩn */}
+                <div className="space-y-1 rounded-lg border border-emerald-200 bg-white p-3.5">
+                  <span className="text-xs font-bold uppercase tracking-wide text-emerald-800">
+                    Câu / Đoạn văn đã sửa chuẩn
+                  </span>
+                  <p className="whitespace-pre-line text-base font-semibold text-slate-900">
+                    {grammarResult.corrected_text}
+                  </p>
+                </div>
+
+                {/* Gợi ý diễn đạt tự nhiên hơn (nếu khác câu sửa) */}
+                {grammarResult.natural_alternative &&
+                  grammarResult.natural_alternative !== grammarResult.corrected_text && (
+                    <div className="space-y-1 rounded-lg border border-sky-200 bg-sky-50/70 p-3.5">
+                      <span className="text-xs font-bold uppercase tracking-wide text-sky-900">
+                        Gợi ý diễn đạt tự nhiên hơn (bản xứ)
+                      </span>
+                      <p className="whitespace-pre-line text-sm font-medium text-slate-900">
+                        {grammarResult.natural_alternative}
+                      </p>
+                    </div>
+                  )}
+
+                {/* Chi tiết từng lỗi */}
+                {grammarResult.errors.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                      Chi tiết các lỗi cần sửa ({grammarResult.errors.length})
+                    </h3>
+                    <div className="space-y-2">
+                      {grammarResult.errors.map((errItem, idx) => (
+                        <div
+                          key={idx}
+                          className="space-y-1 rounded-lg border border-slate-200 bg-white p-3"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="rounded bg-rose-100 px-2 py-0.5 font-medium text-rose-900 line-through">
+                              {errItem.original}
+                            </span>
+                            <span className="text-slate-400">→</span>
+                            <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-950">
+                              {errItem.correction}
+                            </span>
+                            {errItem.rule && (
+                              <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                                {errItem.rule}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs leading-relaxed text-slate-700">
+                            {errItem.explanation}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
+                    Không phát hiện lỗi ngữ pháp hay chính tả nào trong đoạn văn của bạn.
+                  </p>
+                )}
+
+                {/* Nhận xét tổng quan */}
+                {grammarResult.summary_note && (
+                  <p className="text-xs text-slate-600">
+                    <strong>Nhận xét &amp; mẹo ghi nhớ:</strong> {grammarResult.summary_note}
                   </p>
                 )}
               </div>
