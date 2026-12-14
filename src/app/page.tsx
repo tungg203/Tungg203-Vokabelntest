@@ -1093,7 +1093,7 @@ export default function VokabelntestPage() {
           <section className="space-y-4 rounded-xl border border-slate-300 bg-white p-6 shadow-sm">
             <form onSubmit={handleCheckGrammar} className="space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-800">
+                <label className="text-base font-semibold text-slate-800">
                   Nhập câu hoặc đoạn văn tiếng Đức cần kiểm tra
                 </label>
                 <span className="text-xs text-slate-500">{grammarInput.length} / 2000</span>
