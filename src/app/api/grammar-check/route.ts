@@ -3,6 +3,37 @@ import { GoogleGenAI } from '@google/genai';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 
+async function generateWithRetry(
+  client: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  maxRetries = 2
+) {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await client.models.generateContent(params);
+    } catch (err: any) {
+      lastError = err;
+      const msg = String(err?.message || '');
+      const status = err?.status || err?.code;
+      const isTemporaryOverload =
+        status === 503 ||
+        msg.includes('503') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand');
+
+      if (!isTemporaryOverload || attempt === maxRetries) {
+        throw err;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+    }
+  }
+
+  throw lastError;
+}
+
 export interface GrammarErrorDetail {
   original: string;
   correction: string;
@@ -65,7 +96,7 @@ Trả về CHỈ một object JSON hợp lệ (không markdown, không giải th
 Lưu ý: Nếu đoạn văn không có lỗi nào, mảng "errors" để rỗng [].
 `.trim();
 
-    const response = await ai.models.generateContent({
+    const response = await generateWithRetry(ai, {
       model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
@@ -84,7 +115,8 @@ Lưu ý: Nếu đoạn văn không có lỗi nào, mảng "errors" để rỗng 
 
     return NextResponse.json({
       is_correct: Boolean(parsed.is_correct),
-      overall_assessment: parsed.overall_assessment || (parsed.is_correct ? 'Chuẩn tự nhiên' : 'Có lỗi ngữ pháp'),
+      overall_assessment:
+        parsed.overall_assessment || (parsed.is_correct ? 'Chuẩn tự nhiên' : 'Có lỗi ngữ pháp'),
       corrected_text: String(parsed.corrected_text || text).trim(),
       natural_alternative: String(parsed.natural_alternative || '').trim(),
       errors: Array.isArray(parsed.errors) ? parsed.errors : [],

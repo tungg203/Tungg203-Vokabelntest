@@ -9,6 +9,37 @@ const supabase = createClient(
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 
+async function generateWithRetry(
+  client: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  maxRetries = 2
+) {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await client.models.generateContent(params);
+    } catch (err: any) {
+      lastError = err;
+      const msg = String(err?.message || '');
+      const status = err?.status || err?.code;
+      const isTemporaryOverload =
+        status === 503 ||
+        msg.includes('503') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand');
+
+      if (!isTemporaryOverload || attempt === maxRetries) {
+        throw err;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+    }
+  }
+
+  throw lastError;
+}
+
 function normalizeGerman(str = ''): string {
   return str.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -50,7 +81,7 @@ Trả về CHỈ một object JSON hợp lệ (không markdown, không giải th
 }
 `.trim();
 
-    const response = await ai.models.generateContent({
+    const response = await generateWithRetry(ai, {
       model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
@@ -110,6 +141,25 @@ Trả về CHỈ một object JSON hợp lệ (không markdown, không giải th
       .single();
 
     if (insertError) {
+      if (insertError.code === '23505') {
+        const { data: existingRow, error: refetchError } = await supabase
+          .from('vocab_items')
+          .select('id, level, pos, german, form2, form3, vietnamese, example, note')
+          .ilike('german', vocabPayload.german)
+          .eq('level', vocabPayload.level)
+          .maybeSingle();
+
+        if (!refetchError && existingRow) {
+          return NextResponse.json({
+            vocab: {
+              ...existingRow,
+              example: takeSingleSentence(existingRow.example || vocabPayload.example),
+            },
+            dbStatus: 'exists' as const,
+          });
+        }
+      }
+
       return NextResponse.json({ error: insertError.message }, { status: 500 });
     }
 
@@ -123,4 +173,5 @@ Trả về CHỈ một object JSON hợp lệ (không markdown, không giải th
       { status: 500 }
     );
   }
+  
 }
