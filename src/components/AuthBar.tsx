@@ -15,25 +15,55 @@ export default function AuthBar({ onUserChange }: AuthBarProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user ?? null);
-      onUserChange?.(data.user ?? null);
-    });
+    const resetPending = () => setGooglePending(false);
+    window.addEventListener('pageshow', resetPending);
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') {
+        const url = new URL(window.location.href);
+        const hash = new URLSearchParams(url.hash.slice(1));
+        if (hash.has('error') || url.searchParams.has('error')) {
+          const reason = hash.get('error') ?? url.searchParams.get('error');
+          setError(reason === 'access_denied' ? 'Bạn đã hủy đăng nhập.' : 'Đăng nhập thất bại. Vui lòng thử lại.');
+          setOpenModal(true);
+          if (hash.has('error')) url.hash = '';
+          for (const key of ['error', 'error_code', 'error_description']) url.searchParams.delete(key);
+          window.history.replaceState(window.history.state, '', url);
+        }
+      }
       const currentUser = session?.user ?? null;
       setUser(currentUser);
       onUserChange?.(currentUser);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      window.removeEventListener('pageshow', resetPending);
+      subscription.unsubscribe();
+    };
   }, [onUserChange]);
+
+  async function handleGoogle() {
+    setGooglePending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin + '/' },
+      });
+      if (error) throw error;
+    } catch {
+      setGooglePending(false);
+      setError('Không thể mở trang đăng nhập Google. Vui lòng thử lại.');
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -59,8 +89,8 @@ export default function AuthBar({ onUserChange }: AuthBarProps) {
         if (signUpError) throw signUpError;
         setMessage('Đăng ký thành công. Nếu cần xác nhận email, hãy kiểm tra hộp thư của bạn.');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Có lỗi xảy ra khi xác thực tài khoản');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Có lỗi xảy ra khi xác thực tài khoản');
     } finally {
       setLoading(false);
     }
@@ -144,6 +174,21 @@ export default function AuthBar({ onUserChange }: AuthBarProps) {
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={handleGoogle}
+              disabled={loading || googlePending}
+              className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 py-3 text-sm font-semibold hover:bg-blue-50 disabled:opacity-60"
+            >
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.05-3.71 1.05-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23Z"/>
+                <path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.15a11 11 0 0 0 0 9.88Z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.07.56 4.21 1.64l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.85 6.06L5.84 9.9C6.71 7.3 9.14 5.38 12 5.38Z"/>
+              </svg>
+              {googlePending ? 'Đang chuyển hướng…' : 'Tiếp tục với Google'}
+            </button>
+            <p className="my-4 text-center text-xs text-slate-500">hoặc dùng email</p>
             <form onSubmit={handleSubmit} className="space-y-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -188,7 +233,7 @@ export default function AuthBar({ onUserChange }: AuthBarProps) {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || googlePending}
                 className="w-full rounded-lg bg-slate-900 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
               >
                 {loading
