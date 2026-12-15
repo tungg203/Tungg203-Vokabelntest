@@ -68,3 +68,20 @@ button:focus-visible, select:focus-visible, textarea:focus, input:focus { outlin
   .mast nav { gap:0 }
   .mast nav button { flex-direction:column; font-size:clamp(10px,3vw,14px); height:58px; justify-content:center }
 }
+.account-list {
+  position:absolute; right:0; top:calc(100% + 8px); z-index:40;
+  width:min(265px,92vw); padding:8px; border-radius:16px;
+  border:1px solid #dee6f1; background:white; box-shadow:0 14px 44px #122f6024;
+}
+.account-list button { display:flex; gap:12px; width:100%; padding:12px; font-size:15px; font-weight:600; border-radius:9px }
+.account-list button:hover { background:#eef5ff }
+.account-dialog {
+  margin:auto; width:min(500px,94vw); max-height:82dvh;
+  padding:24px; border-radius:20px; color:#081938; font-size:15px;
+  box-shadow:0 24px 80px #08193833;
+}
+.account-dialog::backdrop { background:#06173866; backdrop-filter:blur(3px) }
+.study-row { display:flex; align-items:center; gap:12px; padding:14px 0; border-bottom:1px solid #e2e8f0 }
+.study-row>div { flex:1; overflow-wrap:anywhere }
+.study-row button { color:#103ee1; font-weight:600 }
+@media(max-width:370px) { .mast .brand { font-size:18px } .mast .brand svg { width:26px } }

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import type { Attempt as TestHistoryItem, Bookmark } from '@/components/AccountMenu';
 import AuthBar from '@/components/AuthBar';
 import { supabase } from '@/lib/supabase';
 
@@ -33,15 +34,6 @@ type GradeResult = {
   score: number;
   feedback: string;
   recommended_answer: string;
-};
-
-type TestHistoryItem = {
-  id: string;
-  level_filter: string;
-  pos_filter: string;
-  total_questions: number;
-  score: number;
-  created_at: string;
 };
 
 type GrammarErrorDetail = {
@@ -150,42 +142,79 @@ export default function VokabelntestPage() {
   const isQuizMode = mode === 'exam' || mode === 'lueckentext';
   const showGeneratorBar = mode === 'exam' || mode === 'lueckentext' || mode === 'flashcard';
 
-  // Tải tiến độ Flashcard và lịch sử bài test khi người dùng đăng nhập
-  const loadUserProgress = useCallback(async (userId: string) => {
-    const [{ data: fcData }, { data: histData }] = await Promise.all([
-      supabase
-        .from('flashcard_progress')
-        .select('german_word')
-        .eq('user_id', userId)
-        .eq('status', 'known'),
-      supabase
-        .from('test_results')
-        .select('id, level_filter, pos_filter, total_questions, score, created_at')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(5),
-    ]);
+  const [saved, setSaved] = useState<Bookmark[]>([]);
+  const [progressStatus, setProgressStatus] = useState('');
+  const account = useRef<string | null>(null);
+  const request = useRef(0);
 
-    if (fcData) {
-      setMasteredWords(fcData.map((row) => row.german_word));
-    }
-    if (histData) {
-      setTestHistory(histData);
+  const loadUserProgress = useCallback(async (userId: string) => {
+    if (account.current !== userId) return;
+    const version = ++request.current;
+    setProgressStatus('Đang tải tiến độ…');
+    const attempts: TestHistoryItem[] = [];
+    const words: string[] = [];
+    const size = 500;
+    try {
+      for (;;) {
+        const { data, error } = await supabase.from('test_results')
+          .select('id, level_filter, pos_filter, total_questions, score, created_at')
+          .eq('user_id', userId).order('created_at', { ascending: false }).order('id')
+          .range(attempts.length, attempts.length + size - 1);
+        if (version !== request.current) return;
+        if (error) throw error;
+        attempts.push(...data);
+        if (data.length < size) break;
+      }
+      setTestHistory(attempts);
+      for (;;) {
+        const { data, error } = await supabase.from('flashcard_progress')
+          .select('german_word').eq('user_id', userId).eq('status', 'known')
+          .order('german_word').range(words.length, words.length + size - 1);
+        if (version !== request.current) return;
+        if (error) throw error;
+        words.push(...data.map(item => item.german_word));
+        if (data.length < size) break;
+      }
+      setMasteredWords(words);
+      setProgressStatus('');
+    } catch {
+      if (version === request.current) setProgressStatus('Không tải được đầy đủ tiến độ. Hãy tải lại trang.');
     }
   }, []);
 
-  const handleUserChange = useCallback(
-    (nextUser: User | null) => {
-      setUser(nextUser);
-      if (nextUser) {
-        loadUserProgress(nextUser.id);
-      } else {
-        setMasteredWords([]);
-        setTestHistory([]);
+  const handleUserChange = useCallback((nextUser: User | null) => {
+    setUser(nextUser);
+    const id = nextUser?.id ?? null;
+    if (account.current === id) return;
+    account.current = id;
+    request.current++;
+    setMasteredWords([]);
+    setTestHistory([]);
+    setProgressStatus('');
+    setSaved([]);
+    if (id) {
+      try {
+        const list = JSON.parse(localStorage.getItem('tungg203:words:' + id) || '[]');
+        if (Array.isArray(list)) setSaved(list.filter(w => typeof w?.german === 'string' && typeof w.vietnamese === 'string'));
+      } catch {
+        setErrorMsg('Không đọc được sổ từ trên trình duyệt này.');
       }
-    },
-    [loadUserProgress]
-  );
+      void loadUserProgress(id);
+    }
+  }, [loadUserProgress]);
+
+  const toggleBookmark = ({ german, vietnamese }: Bookmark) => {
+    if (!user) return;
+    const next = saved.some(w => w.german === german)
+      ? saved.filter(w => w.german !== german)
+      : [{ german, vietnamese }, ...saved];
+    try {
+      localStorage.setItem('tungg203:words:' + user.id, JSON.stringify(next));
+      setSaved(next);
+    } catch {
+      setErrorMsg('Không thể lưu sổ từ trên trình duyệt này.');
+    }
+  };
 
   const switchMode = (nextMode: AppMode) => {
     if (nextMode === mode) return;
@@ -210,7 +239,7 @@ export default function VokabelntestPage() {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'de-DE';
-    utterance.rate = 0.95;
+    utterance.rate = user?.user_metadata.speech_rate ?? 0.95;
     window.speechSynthesis.speak(utterance);
   };
 
@@ -219,6 +248,7 @@ export default function VokabelntestPage() {
     if (mode !== 'flashcard' || questions.length === 0) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open], .account-list')) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -417,14 +447,15 @@ export default function VokabelntestPage() {
       if (user) {
         const finalScore = Object.values(map).reduce((sum, r) => sum + Number(r.score || 0), 0);
         const posFilterLabel = mode === 'lueckentext' ? `${pos} (Lückentext)` : pos;
-        await supabase.from('test_results').insert({
+        const { error: saveError } = await supabase.from('test_results').insert({
           user_id: user.id,
           level_filter: level,
           pos_filter: posFilterLabel,
           total_questions: questions.length,
           score: finalScore,
         });
-        loadUserProgress(user.id);
+        if (saveError) throw new Error('Đã chấm bài nhưng không lưu được lịch sử.');
+        void loadUserProgress(user.id);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -520,7 +551,10 @@ export default function VokabelntestPage() {
               </button>
             ))}
           </nav>
-          <AuthBar onUserChange={handleUserChange} />
+          <AuthBar onUserChange={handleUserChange} study={{
+            history: testHistory, known: masteredWords, saved, toggle: toggleBookmark,
+            speak: speakGerman, status: progressStatus,
+          }} />
         </div>
       </header>
       <main className="wrap space-y-6 py-6">
@@ -801,10 +835,10 @@ export default function VokabelntestPage() {
         {isQuizMode && user && testHistory.length > 0 && (
           <section className="rounded-xl border border-slate-300 bg-white p-4 shadow-xs">
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-              Lịch sử làm bài gần đây ({user.email})
+              Lịch sử làm bài gần đây
             </h2>
             <div className="divide-y divide-slate-200 text-sm">
-              {testHistory.map((item) => (
+              {testHistory.slice(0, 5).map((item) => (
                 <div key={item.id} className="flex items-center justify-between py-2">
                   <span className="text-slate-700">
                     Trình độ <strong>{item.level_filter}</strong> · {item.pos_filter}
@@ -980,7 +1014,7 @@ export default function VokabelntestPage() {
                 value={lookupQuery}
                 onChange={(e) => setLookupQuery(e.target.value)}
                 placeholder="Nhập từ tiếng Đức cần tra (vd: sich einigen, die Rückmeldung, vermeiden)..."
-                className="flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
               />
               <button
                 type="submit"
@@ -1003,7 +1037,7 @@ export default function VokabelntestPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         lookupDbStatus === 'inserted'
@@ -1015,6 +1049,10 @@ export default function VokabelntestPage() {
                         ? 'Đã thêm mới vào DB'
                         : 'Đã có trong DB'}
                     </span>
+                    {user && <button className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800"
+                      onClick={() => toggleBookmark(lookupItem)}>
+                      {saved.some(w => w.german === lookupItem.german) ? 'Bỏ lưu' : 'Lưu vào sổ từ'}
+                    </button>}
                     <button
                       type="button"
                       onClick={() => speakGerman(lookupItem.german)}

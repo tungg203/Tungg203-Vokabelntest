@@ -4,11 +4,14 @@ import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
+import AccountMenu, { type StudyData } from './AccountMenu';
+
 interface AuthBarProps {
+  study: StudyData;
   onUserChange?: (user: User | null) => void;
 }
 
-export default function AuthBar({ onUserChange }: AuthBarProps) {
+export default function AuthBar({ onUserChange, study }: AuthBarProps) {
   const [user, setUser] = useState<User | null>(null);
   const [openModal, setOpenModal] = useState(false);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -96,25 +99,11 @@ export default function AuthBar({ onUserChange }: AuthBarProps) {
     }
   }
 
-  async function handleLogout() {
-    await supabase.auth.signOut();
-  }
 
   return (
     <div className="flex items-center gap-2">
       {user ? (
-        <>
-          <span className="max-w-[180px] truncate rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-medium text-slate-800">
-            {user.email}
-          </span>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Đăng xuất
-          </button>
-        </>
+        <AccountMenu key={user.id} user={user} data={study} />
       ) : (
         <button
           type="button"
