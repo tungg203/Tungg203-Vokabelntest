@@ -264,8 +264,8 @@ export default function VokabelntestPage() {
 
       if (!res.ok) throw new Error(data.error || 'Lỗi tải đề');
       setQuestions(data.questions || []);
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -293,8 +293,8 @@ export default function VokabelntestPage() {
       if (!res.ok) throw new Error(data.error || 'Lỗi tra cứu từ');
       setLookupItem(data.vocab);
       setLookupDbStatus(data.dbStatus);
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setLookupLoading(false);
     }
@@ -322,8 +322,8 @@ export default function VokabelntestPage() {
 
       if (!res.ok) throw new Error(data.error || 'Lỗi kiểm tra ngữ pháp');
       setGrammarResult(data);
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setGrammarLoading(false);
     }
@@ -426,8 +426,8 @@ export default function VokabelntestPage() {
         });
         loadUserProgress(user.id);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
       setGradingProgress('');
@@ -489,85 +489,47 @@ export default function VokabelntestPage() {
     currentQ?.questionType === 'lueckentext' ||
     currentQ?.typeLabel === 'Lückentext';
 
+  const modes = {
+    exam: ['Luyện đề', 'Luyện đề từ vựng', 'Luyện dịch hai chiều Đức – Việt.', 'M5 4h14v17H5z M9 2h6v4H9z M8 11h8 M8 16h6'],
+    lueckentext: ['Lückentext', 'Lückentext', 'Điền từ còn thiếu vào câu tiếng Đức.', 'M3 21l5-1L21 7l-4-4L4 16z M14 6l4 4'],
+    flashcard: ['Flashcard', 'Flashcard', 'Lật thẻ, nghe phát âm và ôn lại từ vựng.', 'M6 7h15v13H6z M3 16V4h14'],
+    lookup: ['Tra cứu', 'Tra cứu từ vựng', 'Tìm nghĩa, dạng từ và ví dụ tiếng Đức.', 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6'],
+    grammar: ['Ngữ pháp', 'Ngữ pháp', 'Kiểm tra câu và tìm hiểu cách sửa lỗi.', 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+  };
+  const answered = questions.filter(q => answers[q.questionNumber]?.trim()).length;
+  const promptParts = !isCurrentLueckentext && currentQ?.prompt.match(/^(.+?): "(.+)"(.*)$/);
+
   return (
-    <div style={{ colorScheme: 'light' }} className="min-h-screen bg-slate-100 text-slate-900">
-      <main className="mx-auto max-w-3xl space-y-6 p-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-300 pb-4">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-slate-900">Tungg203 — Vokabelntest</h1>
-            <p className="text-sm text-slate-600">
-              Học Flashcard, Lückentext, Tra cứu, Ngữ pháp &amp; luyện đề ngẫu nhiên (A1–B2)
-            </p>
+    <div>
+      <header className="bg-white">
+        <div className="wrap mast">
+          <div className="brand">
+            <svg width="44" height="40" viewBox="0 0 44 40" aria-hidden="true">
+              <path fill="#1653ef" d="M1 3Q12 3 21 10V39Q12 32 1 32Z"/>
+              <path fill="#0633c8" d="M23 10Q32 3 43 3V32Q32 32 23 39Z"/>
+              <path fill="#ffca29" d="M29 5L37 2V22L33 19L29 24Z"/>
+            </svg>Tungg203
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Chuyển chế độ Làm bài / Lückentext / Flashcard / Tra cứu / Ngữ pháp */}
-            <div className="inline-flex flex-wrap rounded-lg border border-slate-300 bg-white p-1 text-sm font-semibold">
-              <button
-                type="button"
-                onClick={() => switchMode('exam')}
-                className={`rounded-md px-3 py-1.5 transition ${
-                  mode === 'exam'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-700 hover:text-slate-900'
-                }`}
-              >
-                Làm bài test
+          <nav aria-label="Chế độ học">
+            {(Object.keys(modes) as AppMode[]).map(key => (
+              <button key={key} aria-pressed={mode === key} onClick={() => switchMode(key)}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+                  <path d={modes[key][3]} />
+                </svg>
+                {modes[key][0]}
               </button>
-              <button
-                type="button"
-                onClick={() => switchMode('lueckentext')}
-                className={`rounded-md px-3 py-1.5 transition ${
-                  mode === 'lueckentext'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-700 hover:text-slate-900'
-                }`}
-              >
-                Lückentext
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('flashcard')}
-                className={`rounded-md px-3 py-1.5 transition ${
-                  mode === 'flashcard'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-700 hover:text-slate-900'
-                }`}
-              >
-                Flashcard
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('lookup')}
-                className={`rounded-md px-3 py-1.5 transition ${
-                  mode === 'lookup'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-700 hover:text-slate-900'
-                }`}
-              >
-                Tra cứu
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode('grammar')}
-                className={`rounded-md px-3 py-1.5 transition ${
-                  mode === 'grammar'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-700 hover:text-slate-900'
-                }`}
-              >
-                Ngữ pháp
-              </button>
-            </div>
-
-            {/* Thanh tài khoản Supabase */}
-            <AuthBar onUserChange={handleUserChange} />
-          </div>
-        </header>
-
-        {/* Bộ lọc tạo đề / bộ thẻ */}
+            ))}
+          </nav>
+          <AuthBar onUserChange={handleUserChange} />
+        </div>
+      </header>
+      <main className="wrap space-y-6 py-6">
+        <section className="hero">
+          <h1>{modes[mode][1]}</h1>
+          <p>{modes[mode][2]}</p>
+        </section>
         {showGeneratorBar && (
-          <section className="grid grid-cols-1 gap-3 rounded-xl border border-slate-300 bg-white p-4 shadow-xs sm:grid-cols-4">
+          <section className="filters">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Trình độ</label>
               <select
@@ -624,10 +586,10 @@ export default function VokabelntestPage() {
                 {loading
                   ? 'Đang tải...'
                   : mode === 'flashcard'
-                    ? 'Lấy bộ thẻ random'
+                    ? 'Tạo bộ thẻ'
                     : mode === 'lueckentext'
                       ? 'Tạo bài Lückentext'
-                      : 'Ra đề random'}
+                      : 'Tạo đề mới'}
               </button>
             </div>
           </section>
@@ -641,42 +603,8 @@ export default function VokabelntestPage() {
 
         {/* CHẾ ĐỘ 1 & 2: LÀM BÀI KIỂM TRA / LÜCKENTEXT */}
         {isQuizMode && currentQ && (
-          <div className="space-y-5">
-            {/* Thanh chọn nhanh từng câu */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {questions.map((q, idx) => {
-                  const resItem = results?.[q.questionNumber];
-                  const hasAns = Boolean((answers[q.questionNumber] || '').trim());
-                  let btnColor = 'border border-slate-300 bg-white text-slate-800';
-                  if (idx === currentIdx) btnColor = 'bg-slate-900 text-white';
-                  else if (resItem?.status === 'Đúng') btnColor = 'bg-emerald-200 text-emerald-950';
-                  else if (resItem?.status === 'Chấp nhận') btnColor = 'bg-sky-200 text-sky-950';
-                  else if (resItem?.status === 'Gần đúng') btnColor = 'bg-amber-200 text-amber-950';
-                  else if (resItem?.status === 'Sai') btnColor = 'bg-rose-200 text-rose-950';
-                  else if (hasAns) btnColor = 'bg-blue-100 text-blue-900';
-
-                  return (
-                    <button
-                      key={q.questionNumber}
-                      onClick={() => setCurrentIdx(idx)}
-                      className={`h-8 w-8 rounded-md text-xs font-bold ${btnColor}`}
-                    >
-                      {idx + 1}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {results && (
-                <span className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white">
-                  Tổng điểm: {totalScore} / {questions.length}
-                </span>
-              )}
-            </div>
-
-            {/* Thẻ câu hỏi hiện tại */}
-            <section className="space-y-4 rounded-xl border border-slate-300 bg-white p-6 shadow-sm">
+          <div className="quiz">
+            <section className="question">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                 <span>
                   Câu {currentIdx + 1} / {questions.length} · {currentQ.typeLabel}
@@ -688,9 +616,13 @@ export default function VokabelntestPage() {
                 </span>
               </div>
 
-              <p className="whitespace-pre-line text-lg font-semibold leading-relaxed text-slate-900">
-                {currentQ.prompt}
-              </p>
+              <div className="prompt">
+                {promptParts ? <>
+                  {promptParts[1]}
+                  <strong>{promptParts[2]}</strong>
+                  {promptParts[3]}
+                </> : currentQ.prompt}
+              </div>
 
               {isCurrentLueckentext ? (
                 <div className="space-y-1.5">
@@ -774,9 +706,6 @@ export default function VokabelntestPage() {
                   )}
                 </div>
               )}
-            </section>
-
-            {/* Thanh điều hướng Câu trước / Nộp bài / Câu tiếp theo */}
             <div className="flex items-center justify-between">
               <button
                 onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
@@ -786,11 +715,59 @@ export default function VokabelntestPage() {
                 ← Câu trước
               </button>
 
+
+              <button
+                onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
+                disabled={currentIdx === questions.length - 1}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Câu tiếp theo →
+              </button>
+            </div>
+            </section>
+            <aside className="progress">
+              <div className="flex justify-between font-bold">
+                <h2>Tiến độ</h2><span>{answered}/{questions.length}</span>
+              </div>
+              <progress aria-label="Số câu đã trả lời" value={answered} max={questions.length} />
+              <div className="grid grid-cols-5 gap-2">
+                {questions.map((q, idx) => {
+                  const resItem = results?.[q.questionNumber];
+                  const hasAns = Boolean((answers[q.questionNumber] || '').trim());
+                  let btnColor = 'border border-slate-300 bg-white text-slate-800';
+                  if (idx === currentIdx) btnColor = 'bg-blue-700 text-white';
+                  else if (resItem?.status === 'Đúng') btnColor = 'bg-emerald-200 text-emerald-950';
+                  else if (resItem?.status === 'Chấp nhận') btnColor = 'bg-sky-200 text-sky-950';
+                  else if (resItem?.status === 'Gần đúng') btnColor = 'bg-amber-200 text-amber-950';
+                  else if (resItem?.status === 'Sai') btnColor = 'bg-rose-200 text-rose-950';
+                  else if (hasAns) btnColor = 'bg-blue-100 text-blue-900';
+
+                  return (
+                    <button
+                      key={q.questionNumber}
+                      onClick={() => setCurrentIdx(idx)}
+                      className={`h-11 rounded-lg text-base font-bold ${btnColor}`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {results && (
+                <span className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-bold text-white">
+                  Tổng điểm: {totalScore} / {questions.length}
+                </span>
+              )}
+              {!results && <div className="flex gap-5 text-sm">
+                <span><i className="bg-blue-100"/>Đã trả lời</span>
+                <span><i className="bg-blue-700"/>Đang làm</span>
+              </div>}
               {!results ? (
                 <button
                   onClick={handleSubmit}
                   disabled={submitting}
-                  className="rounded-lg bg-emerald-700 px-6 py-2 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="rounded-lg bg-blue-950 px-6 py-2 text-sm font-bold text-white hover:bg-blue-900 disabled:opacity-50"
                 >
                   {submitting ? gradingProgress || 'Đang chấm bài...' : 'Nộp bài'}
                 </button>
@@ -802,27 +779,19 @@ export default function VokabelntestPage() {
                   Làm đề mới
                 </button>
               )}
-
-              <button
-                onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
-                disabled={currentIdx === questions.length - 1}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Câu tiếp theo →
-              </button>
-            </div>
+            </aside>
           </div>
         )}
 
         {isQuizMode && !currentQ && !loading && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+          <div className="rounded-xl border border-blue-100 bg-white py-14 px-5 text-center text-sm text-slate-600">
             {mode === 'lueckentext' ? (
               <>
                 Chọn trình độ, loại từ và bấm <strong>Tạo bài Lückentext</strong> để luyện điền từ vào chỗ trống.
               </>
             ) : (
               <>
-                Chọn trình độ, loại từ và bấm <strong>Ra đề random</strong> để bắt đầu làm bài kiểm tra.
+                Chọn trình độ, loại từ và bấm <strong>Tạo đề mới</strong> để bắt đầu làm bài kiểm tra.
               </>
             )}
           </div>
@@ -995,8 +964,8 @@ export default function VokabelntestPage() {
                 </div>
               </>
             ) : (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-                Chọn trình độ, loại từ và bấm <strong>Lấy bộ thẻ random</strong> để bắt đầu học Flashcard.
+              <div className="rounded-xl border border-blue-100 bg-white py-14 px-5 text-center text-sm text-slate-600">
+                Chọn trình độ, loại từ và bấm <strong>Tạo bộ thẻ</strong> để bắt đầu học Flashcard.
               </div>
             )}
           </div>

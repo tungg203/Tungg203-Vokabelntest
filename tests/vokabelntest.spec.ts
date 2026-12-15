@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('Luồng ra đề random, điều hướng câu và nộp bài chấm điểm', async ({ page }) => {
+test('Luồng Tạo đề mới, điều hướng câu và nộp bài chấm điểm', async ({ page }) => {
   await page.route('**/api/vocab**', async (route) => {
     await route.fulfill({
       status: 200,
@@ -71,9 +71,9 @@ test('Luồng ra đề random, điều hướng câu và nộp bài chấm đi�
   });
 
   await page.goto('http://localhost:3000');
-  await expect(page.getByRole('heading', { name: /Deutsch Clever/i })).toBeVisible();
+  await expect(page.getByText('Tungg203', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Ra đề random' }).click();
+  await page.getByRole('button', { name: 'Tạo đề mới' }).click();
   await expect(page.getByText(/Câu 1 \/ 2/i)).toBeVisible();
 
   const textarea = page.locator('textarea');
