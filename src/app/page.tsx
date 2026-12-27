@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import type { Attempt as TestHistoryItem, Bookmark } from '@/components/AccountMenu';
 import AuthBar from '@/components/AuthBar';
+import Communication from '@/components/Communication';
 import { supabase } from '@/lib/supabase';
 
 type VocabItem = {
@@ -52,7 +53,7 @@ type GrammarCheckResult = {
   summary_note: string;
 };
 
-type AppMode = 'exam' | 'lueckentext' | 'flashcard' | 'lookup' | 'grammar';
+type AppMode = 'exam' | 'lueckentext' | 'flashcard' | 'lookup' | 'grammar' | 'communication';
 
 const LEVELS = ['ALL', 'A1', 'A2', 'B1', 'B1+', 'B2'];
 const POS_LIST = [
@@ -524,6 +525,7 @@ export default function VokabelntestPage() {
     exam: ['Luyện đề', 'Luyện đề từ vựng', 'Luyện dịch hai chiều Đức – Việt.', 'M5 4h14v17H5z M9 2h6v4H9z M8 11h8 M8 16h6'],
     lueckentext: ['Lückentext', 'Lückentext', 'Điền từ còn thiếu vào câu tiếng Đức.', 'M3 21l5-1L21 7l-4-4L4 16z M14 6l4 4'],
     flashcard: ['Flashcard', 'Flashcard', 'Lật thẻ, nghe phát âm và ôn lại từ vựng.', 'M6 7h15v13H6z M3 16V4h14'],
+    communication: ['Giao tiếp', 'Giao tiếp tiếng Đức', 'Luyện phản xạ từ A1 đến C1.', 'M3 4h18v13H9l-6 4z M7 9h10 M7 13h6'],
     lookup: ['Tra cứu', 'Tra cứu từ vựng', 'Tìm nghĩa, dạng từ và ví dụ tiếng Đức.', 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6'],
     grammar: ['Ngữ pháp', 'Ngữ pháp', 'Kiểm tra câu và tìm hiểu cách sửa lỗi.', 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
   };
@@ -562,6 +564,9 @@ export default function VokabelntestPage() {
           <h1>{modes[mode][1]}</h1>
           <p>{modes[mode][2]}</p>
         </section>
+        {mode === 'communication' && (
+          <Communication key={user?.id ?? 'guest'} userId={user?.id} speak={speakGerman} refresh={loadUserProgress} />
+        )}
         {showGeneratorBar && (
           <section className="filters">
             <div>

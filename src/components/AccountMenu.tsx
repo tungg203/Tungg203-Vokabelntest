@@ -50,7 +50,7 @@ function Streak({ history }: { history: Attempt[] }) {
         <div className="mt-2 text-lg">{active(i) ? '🔥' : '–'}</div>
       </div>)}
     </div>
-    Mỗi ngày nộp ít nhất một bài luyện đề hoặc Lückentext được tính một lần, theo giờ Việt Nam.
+    Mỗi ngày có kết quả luyện đề, Lückentext hoặc giao tiếp được lưu sẽ tính một lần, theo giờ Việt Nam.
   </>;
 }
 

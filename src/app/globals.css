@@ -8,7 +8,7 @@ button:focus-visible, select:focus-visible, textarea:focus, input:focus { outlin
 .mast,.brand,.mast nav,.mast nav button { display:flex; align-items:center }
 .mast { justify-content:space-between; gap:14px; min-height:74px }
 .brand { font-size:28px; font-weight:800; letter-spacing:-1px; gap:10px }
-.mast nav { gap:clamp(14px,2vw,36px) }
+.mast nav { gap:clamp(12px,1.25vw,20px) }
 .mast nav button { gap:7px; font-weight:600; white-space:nowrap; height:72px; border-bottom:3px solid transparent }
 .mast nav button:hover,.mast nav button[aria-pressed=true] { color:#103ee1; border-color:currentColor }
 .hero {
@@ -41,7 +41,7 @@ button:focus-visible, select:focus-visible, textarea:focus, input:focus { outlin
 .progress i { display:inline-block; width:14px; height:14px; border-radius:4px; margin-right:7px; vertical-align:middle }
 .progress>button { margin-top:auto }
 .progress .grid button:hover { outline:2px solid #739cff }
-@media(max-width:1080px) {
+@media(max-width:1240px) {
   .mast { flex-wrap:wrap; padding-top:12px; gap:5px }
   .mast nav { order:3; width:100%; overflow:auto; justify-content:space-between }
   .mast nav button { height:48px }
@@ -65,7 +65,7 @@ button:focus-visible, select:focus-visible, textarea:focus, input:focus { outlin
   main.wrap { padding-top:14px }
 }
 @media(max-width:540px) {
-  .mast nav { gap:0 }
+  .mast nav { gap:8px }
   .mast nav button { flex-direction:column; font-size:clamp(10px,3vw,14px); height:58px; justify-content:center }
 }
 .account-list {
@@ -85,3 +85,4 @@ button:focus-visible, select:focus-visible, textarea:focus, input:focus { outlin
 .study-row>div { flex:1; overflow-wrap:anywhere }
 .study-row button { color:#103ee1; font-weight:600 }
 @media(max-width:370px) { .mast .brand { font-size:18px } .mast .brand svg { width:26px } }
+.talk-link { color:#103ee1; font-size:14px; font-weight:600; text-decoration:underline; text-underline-offset:4px; padding:5px 0 }
