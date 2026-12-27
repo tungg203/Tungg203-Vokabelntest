@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { activities, scenes, type Scene } from '@/lib/scenes';
+import { loadGroup, originalLesson, originals, type Group, type Lesson } from '@/lib/communication';
+import { activities } from '@/lib/scenes';
 import { supabase } from '@/lib/supabase';
 
 type Props = {
@@ -95,14 +96,47 @@ export default function Communication({ userId, speak, refresh }: Props) {
     }
   });
 
-  const id = (item: Scene) => mode + '/' + item.topic;
-  const pool = scenes.filter(s => !level || s.level === level);
-  const missed = pool.filter(s => mistakes.includes(id(s)));
-  const list = review ? missed : pool;
-  const scene = list[index] ?? list[0];
+  const [catalog,setCatalog] = useState<Group[] | null>(null);
+  const [topic,setTopic] = useState('');
+  const [retry,setRetry] = useState(0);
+  const [batch,setBatch] = useState<{key:string; rows:Lesson[]}>();
+  useEffect(() => {
+    const controller = new AbortController();
+    supabase.from('communication_catalog').select('*').order('first_position')
+      .abortSignal(controller.signal).then(({data}) => {
+        if (!controller.signal.aborted) setCatalog(data ?? []);
+      });
+    return () => controller.abort();
+  }, [retry]);
+
+  const groups = catalog?.length ? catalog.filter(g => g.activity === mode) : originals;
+  const selected = groups.filter(g => (!level || g.level === level) && (!topic || topic === g.topic));
+  const positions = selected.flatMap(g => Array.from({length:g.total},(_,i) => g.first_position+i));
+  const keyOf = (p:number) => mode + '/' + (originals[p-1]?.topic ?? p);
+  const savedKeys = new Set(mistakes);
+  const missed = positions.filter(p => savedKeys.has(keyOf(p)));
+  const list = review ? missed : positions;
+  const position = list[index] ?? list[0];
+  const current = selected.find(g => position >= g.first_position && position < g.first_position + g.total);
+  const currentTopic = current?.topic;
+  const currentLevel = current?.level;
+  const batchKey = [mode,currentLevel,currentTopic,retry].join('/');
+  const remote = position > originals.length;
+  useEffect(() => {
+    if (!remote || !currentTopic || !currentLevel) return;
+    const controller = new AbortController();
+    loadGroup(mode,currentTopic,currentLevel,controller.signal)
+      .then(rows => { if (!controller.signal.aborted) setBatch({key:batchKey,rows}); })
+      .catch(() => { if (!controller.signal.aborted) setBatch({key:batchKey,rows:[]}); });
+    return () => controller.abort();
+  }, [remote,mode,currentTopic,currentLevel,batchKey]);
+
+  const scene = remote ? batch?.key === batchKey && batch.rows.find(r => r.position === position)
+    : originalLesson(mode,position);
+  const lessonKey = keyOf(position);
   function updateReview(wrong: boolean) {
-    if (wrong === mistakes.includes(id(scene))) return;
-    const next = wrong ? [...mistakes, id(scene)] : mistakes.filter(key => key !== id(scene));
+    if (wrong === mistakes.includes(lessonKey)) return;
+    const next = wrong ? [...mistakes, lessonKey] : mistakes.filter(key => key !== lessonKey);
     setMistakes(next);
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
@@ -111,6 +145,7 @@ export default function Communication({ userId, speak, refresh }: Props) {
     }
   }
   function changeFilter() {
+    setTopic('');
     setReview(false);
     setIndex(0);
     setWarning('');
@@ -125,12 +160,15 @@ export default function Communication({ userId, speak, refresh }: Props) {
       <select aria-label="Trình độ giao tiếp" className={outline} disabled={busy} value={level}
         onChange={e => {setLevel(e.target.value); changeFilter();}}>
         <option value="">Tất cả trình độ</option>
-        {Array.from(new Set(scenes.map(s => s.level))).map(l => <option key={l}>{l}</option>)}
+        {Array.from(new Set(originals.map(s => s.level))).map(l => <option key={l}>{l}</option>)}
       </select>
-      <select aria-label="Chủ đề giao tiếp" className={outline} disabled={busy || !scene} value={index}
-        onChange={e => {setIndex(Number(e.target.value)); setWarning('');}}>
-        {list.map((s,i) => <option key={s.topic} value={i}>{s.topic}</option>)}
+      <select aria-label="Chủ đề giao tiếp" className={outline + ' max-w-full'} disabled={busy} value={topic}
+        onChange={e => {setTopic(e.target.value); setIndex(0); setReview(false); setWarning('');}}>
+        <option value="">Tất cả chủ đề</option>
+        {groups.filter(g => !level || g.level === level).map(g =>
+          <option key={g.topic} value={g.topic}>{g.topic} ({g.total})</option>)}
       </select>
+      {!!list.length && <span className="text-sm text-slate-600">Bài {index+1} / {list.length}</span>}
       <button className="talk-link" disabled={busy} onClick={() => {
         setIndex((index + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length);
         setWarning('');
@@ -141,8 +179,11 @@ export default function Communication({ userId, speak, refresh }: Props) {
       </button>
     </div>
     {warning && <p role="alert" className="text-rose-700">{warning}</p>}
-    {!scene ? <p className="rounded-xl bg-white p-8 text-center">Bạn chưa có câu cần ôn trong nhóm này.</p> :
-      <Exercise key={id(scene) + review} scene={scene} mode={mode} speak={speak} busy={busy} setBusy={setBusy}
+    {catalog?.length === 0 && <p role="alert">Đang dùng bộ bài có sẵn. <button className="talk-link" onClick={() => setRetry(retry+1)}>Tải lại kho bài</button></p>}
+    {remote && !scene ? batch?.key !== batchKey ? <p role="status">Đang tải bài…</p> :
+      <p role="alert">Không tải được bài. <button className="talk-link" onClick={() => setRetry(retry+1)}>Thử lại</button></p>
+      : !scene ? <p className="rounded-xl bg-white p-8 text-center">Bạn chưa có câu cần ôn trong nhóm này.</p> :
+      <Exercise key={lessonKey + review} scene={scene} mode={mode} speak={speak} busy={busy} setBusy={setBusy}
         review={review} remaining={list.length} onNext={(remove) => {
           if (remove) updateReview(false);
           setIndex(remove ? (index < list.length - 1 ? index : 0) : (index + 1) % list.length);
@@ -169,7 +210,7 @@ export default function Communication({ userId, speak, refresh }: Props) {
 }
 
 function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, remaining }: {
-  scene: Scene; mode: number; speak: Props['speak']; busy: boolean; setBusy: (value:boolean) => void;
+  scene: Lesson; mode: number; speak: Props['speak']; busy: boolean; setBusy: (value:boolean) => void;
   onScore: (score:number) => Promise<void>; onNext: (remove:boolean) => void; review:boolean; remaining:number;
 }) {
   const [answer,setAnswer] = useState('');
@@ -181,8 +222,9 @@ function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, 
   const [passed,setPassed] = useState(false);
   const dialogue = mode === 2;
   const followUp = turns.length > 0;
-  const [task, clue, model] = mode === 0 ? scene.translate :
-    mode === 1 ? [scene.apply[0],scene.pattern,scene.apply[1]] : scene.reply.slice(1);
+  const [pattern, usage, example, meaning, exercise, solution] = scene.payload;
+  const [task, clue, model] = mode === 0 ? scene.payload :
+    mode === 1 ? [exercise,pattern,solution] : scene.payload.slice(1);
   const prompt = followUp ? 'Trả lời câu hỏi tiếp theo theo ngữ cảnh.' : task;
   const hear = (text:string) => <button type="button" className="talk-link" onClick={() => speak(text)}>Nghe câu</button>;
 
@@ -195,8 +237,8 @@ function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, 
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({activity: dialogue ? 'dialogue' : 'sentence', items:[{
           questionNumber:1, level:scene.level, type:activities[mode], topic:scene.topic,
-          prompt, pattern:mode === 1 ? scene.pattern : undefined,
-          conversation:dialogue ? [scene.reply[0], ...turns] : undefined,
+          prompt, pattern:mode === 1 ? pattern : undefined,
+          conversation:dialogue ? [scene.payload[0], ...turns] : undefined,
           referenceAnswer:followUp ? undefined : model, userAnswer:answer.trim(),
         }]}),
       });
@@ -222,13 +264,13 @@ function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, 
       {dialogue && <span className="ml-auto text-sm">Lượt {1 + turns.length/2} / 3</span>}
     </div>
     {mode === 1 && <div className="space-y-3 rounded-xl bg-teal-50 p-5">
-      <h3 lang="de" className="text-2xl font-bold text-teal-900">{scene.pattern}</h3>
-      <p>{scene.usage}</p>
-      <p className="border-t border-teal-200 pt-3"><strong lang="de">{scene.example[0]}</strong> {hear(scene.example[0])}</p>
-      <p>{scene.example[1]}</p>
+      <h3 lang="de" className="text-2xl font-bold text-teal-900">{pattern}</h3>
+      <p>{usage}</p>
+      <p className="border-t border-teal-200 pt-3"><strong lang="de">{example}</strong> {hear(example)}</p>
+      <p>{meaning}</p>
     </div>}
     {dialogue && <div className="space-y-3">
-      {[scene.reply[0], ...turns].map((text,i) => <div key={i} className={'w-fit max-w-[92%] rounded-2xl px-5 py-3 ' + (i%2 ? 'ml-auto bg-blue-700 text-white' : 'bg-blue-50')}>
+      {[scene.payload[0], ...turns].map((text,i) => <div key={i} className={'w-fit max-w-[92%] rounded-2xl px-5 py-3 ' + (i%2 ? 'ml-auto bg-blue-700 text-white' : 'bg-blue-50')}>
         <span lang="de" className="text-lg font-semibold">{text}</span> {i%2 === 0 && hear(text)}
       </div>)}
     </div>}

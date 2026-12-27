@@ -1,5 +1,19 @@
 import { test, expect } from '@playwright/test';
 
+test('Khách tải từng chủ đề từ kho Giao tiếp', async ({page}) => {
+  await page.goto('http://localhost:3000/');
+  await page.getByRole('button',{name:'Giao tiếp',exact:true}).click();
+  for (const [name,total] of [['',5000],['Khẩu ngữ thông dụng',500],['Phản xạ tình huống',1000]] as const) {
+    if (name) await page.getByRole('button',{name,exact:true}).click();
+    await expect(page.getByText('Bài 1 / ' + total,{exact:true})).toBeVisible();
+    await page.getByLabel('Chủ đề giao tiếp').selectOption('Bếp gia đình');
+    await expect(page.getByLabel('Câu trả lời tiếng Đức')).toBeVisible();
+    await page.getByRole('button',{name:'Bài tiếp theo →'}).click();
+    await expect(page.getByText(/^Bài 2 \//)).toBeVisible();
+    await page.getByLabel('Chủ đề giao tiếp').selectOption('');
+  }
+});
+
 test('Giao tiếp hỗ trợ dịch, ôn lỗi, khẩu ngữ và hội thoại', async ({page}) => {
   let n = 0;
   await page.route('**/api/grade', route => {
