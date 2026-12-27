@@ -255,8 +255,9 @@ function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, 
     <div className="flex flex-wrap gap-3">
       {!result ? <button className={button} disabled={busy || !answer.trim()} onClick={check}>{busy ? 'Đang chấm…' : 'Chấm câu'}</button> :
         <>
-          {dialogue && result.nextTurn && turns.length < 4 && <button className={button} disabled={busy} onClick={() => {
-            setTurns([...turns,answer,result.nextTurn!]); setAnswer(''); setResult(null); setHint(false); setSample(false);
+          {dialogue && turns.length < 4 && <button className={button} disabled={busy} onClick={() => {
+            const next = result.nextTurn?.trim() || (followUp ? 'Noch etwas?' : 'Wie bitte? Noch einmal, bitte.');
+            setTurns([...turns,answer,next]); setAnswer(''); setResult(null); setHint(false); setSample(false);
           }}>Tiếp tục hội thoại</button>}
           <button className={outline} disabled={busy} onClick={() => {setResult(null); setSample(false);}}>Sửa và thử lại</button>
         </>}

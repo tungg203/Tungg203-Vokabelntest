@@ -8,7 +8,7 @@ test('Giao tiếp hỗ trợ dịch, ôn lỗi, khẩu ngữ và hội thoại',
     const score = n++ === 0 ? 0 : 1;
     return route.fulfill({json:{results:[{
       score, status:score ? 'Đúng' : 'Sai', feedback:'Nhận xét mẫu',
-      recommended_answer:'Ja, gerne.', nextTurn:activity === 'dialogue' ? 'Sonst noch etwas?' : undefined,
+      recommended_answer:'Ja, gerne.', nextTurn:activity === 'dialogue' && items[0].conversation.length === 1 ? 'Sonst noch etwas?' : undefined,
     }]}});
   });
   await page.goto('http://localhost:3000/');
@@ -35,6 +35,11 @@ test('Giao tiếp hỗ trợ dịch, ôn lỗi, khẩu ngữ và hội thoại',
   await answer();
   await click('Tiếp tục hội thoại');
   await expect(page.getByText('Sonst noch etwas?')).toBeVisible();
+  await answer();
+  await click('Tiếp tục hội thoại');
+  await expect(page.getByText('Noch etwas?', {exact:true})).toBeVisible();
+  await answer();
+  await expect(page.getByRole('button',{name:'Tiếp tục hội thoại'})).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await click('Bài tiếp theo →');
   await expect(page.getByText('Sonst noch etwas?')).toHaveCount(0);
