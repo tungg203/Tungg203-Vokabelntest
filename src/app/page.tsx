@@ -825,7 +825,9 @@ export default function VokabelntestPage() {
               </>
             ) : (
               <>
-                Chọn trình độ, loại từ và bấm <strong>Tạo đề mới</strong> để bắt đầu làm bài kiểm tra.
+                <h2 className="mb-3 text-xl font-bold text-slate-900">Ôn từ vựng tiếng Đức từ A1 đến B2</h2>
+                <p>Chọn trình độ, loại từ và số câu, rồi bấm <strong>Tạo đề mới</strong> để luyện dịch Đức–Việt hoặc Việt–Đức.</p>
+                <p className="mt-2">Muốn ôn trước khi làm bài? Mở <strong>Flashcard</strong> để nghe phát âm và xem ví dụ, hoặc chọn <strong>Lückentext</strong> để điền từ còn thiếu trong câu.</p>
               </>
             )}
           </div>
