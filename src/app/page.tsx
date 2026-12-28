@@ -144,6 +144,8 @@ export default function VokabelntestPage() {
   const showGeneratorBar = mode === 'exam' || mode === 'lueckentext' || mode === 'flashcard';
 
   const [saved, setSaved] = useState<Bookmark[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState('');
   const [progressStatus, setProgressStatus] = useState('');
   const account = useRef<string | null>(null);
   const request = useRef(0);
@@ -186,6 +188,8 @@ export default function VokabelntestPage() {
   const handleUserChange = useCallback((nextUser: User | null) => {
     setUser(nextUser);
     const id = nextUser?.id ?? null;
+    const size = nextUser?.user_metadata.default_count;
+    if (account.current !== id || [5,10,15,20].includes(size)) setCount([5,10,15,20].includes(size) ? size : 10);
     if (account.current === id) return;
     account.current = id;
     request.current++;
@@ -193,27 +197,55 @@ export default function VokabelntestPage() {
     setTestHistory([]);
     setProgressStatus('');
     setSaved([]);
-    if (id) {
+    setSyncError('');
+    setSyncing(Boolean(id));
+    if (!id) return;
+    void loadUserProgress(id);
+    void (async () => {
       try {
-        const list = JSON.parse(localStorage.getItem('tungg203:words:' + id) || '[]');
-        if (Array.isArray(list)) setSaved(list.filter(w => typeof w?.german === 'string' && typeof w.vietnamese === 'string'));
+        const key = 'tungg203:words:' + id;
+        const list = JSON.parse(localStorage.getItem(key) || '[]');
+        if (Array.isArray(list) && list.length) {
+          const rows = list.map(({german,vietnamese}:Bookmark) => ({user_id:id,german,vietnamese}));
+          const {error} = await supabase.from('study_bookmarks').upsert(rows,{onConflict:'user_id,german',ignoreDuplicates:true});
+          if (error) throw error;
+          localStorage.removeItem(key);
+        }
+        const items:Bookmark[] = [];
+        for (;;) {
+          const {data,error} = await supabase.from('study_bookmarks').select('german,vietnamese')
+            .eq('user_id',id).order('created_at',{ascending:false}).order('german')
+            .range(items.length,items.length+499);
+          if (account.current !== id) return;
+          if (error) throw error;
+          items.push(...data);
+          if (data.length < 500) break;
+        }
+        setSaved(items);
       } catch {
-        setErrorMsg('Không đọc được sổ từ trên trình duyệt này.');
+        if (account.current === id) setSyncError('Không đồng bộ được sổ từ. Hãy tải lại trang.');
+      } finally {
+        if (account.current === id) setSyncing(false);
       }
-      void loadUserProgress(id);
-    }
+    })();
   }, [loadUserProgress]);
 
-  const toggleBookmark = ({ german, vietnamese }: Bookmark) => {
-    if (!user) return;
-    const next = saved.some(w => w.german === german)
-      ? saved.filter(w => w.german !== german)
-      : [{ german, vietnamese }, ...saved];
+  const toggleBookmark = async ({ german, vietnamese }: Bookmark) => {
+    if (!user || syncing) return;
+    const remove = saved.some(w => w.german === german);
+    setSyncing(true);
+    setSyncError('');
     try {
-      localStorage.setItem('tungg203:words:' + user.id, JSON.stringify(next));
-      setSaved(next);
+      const table = supabase.from('study_bookmarks');
+      const {error} = remove
+        ? await table.delete().eq('user_id',user.id).eq('german',german)
+        : await table.insert({user_id:user.id,german,vietnamese});
+      if (error) throw error;
+      if (account.current === user.id) setSaved(remove ? saved.filter(w => w.german !== german) : [{german,vietnamese},...saved]);
     } catch {
-      setErrorMsg('Không thể lưu sổ từ trên trình duyệt này.');
+      if (account.current === user.id) setSyncError('Không lưu được thay đổi. Hãy thử lại.');
+    } finally {
+      if (account.current === user.id) setSyncing(false);
     }
   };
 
@@ -482,14 +514,13 @@ export default function VokabelntestPage() {
 
     // Đồng bộ lên Supabase nếu đã đăng nhập
     if (user) {
-      if (alreadyKnown) {
-        await supabase
+      const {error} = alreadyKnown
+        ? await supabase
           .from('flashcard_progress')
           .delete()
           .eq('user_id', user.id)
-          .eq('german_word', word);
-      } else {
-        await supabase.from('flashcard_progress').upsert(
+          .eq('german_word', word)
+        : await supabase.from('flashcard_progress').upsert(
           {
             user_id: user.id,
             german_word: word,
@@ -499,6 +530,9 @@ export default function VokabelntestPage() {
           },
           { onConflict: 'user_id,german_word' }
         );
+      if (error && account.current === user.id) {
+        setErrorMsg('Không lưu được trạng thái thẻ. Đang tải lại tiến độ.');
+        void loadUserProgress(user.id);
       }
     }
   };
@@ -554,7 +588,7 @@ export default function VokabelntestPage() {
             ))}
           </nav>
           <AuthBar onUserChange={handleUserChange} study={{
-            history: testHistory, known: masteredWords, saved, toggle: toggleBookmark,
+            history: testHistory, known: masteredWords, saved, syncing, syncError, toggle: toggleBookmark,
             speak: speakGerman, status: progressStatus,
           }} />
         </div>
@@ -1057,9 +1091,10 @@ export default function VokabelntestPage() {
                         : 'Đã có trong DB'}
                     </span>
                     {user && <button className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800"
-                      onClick={() => toggleBookmark(lookupItem)}>
+                      disabled={syncing} onClick={() => toggleBookmark(lookupItem)}>
                       {saved.some(w => w.german === lookupItem.german) ? 'Bỏ lưu' : 'Lưu vào sổ từ'}
                     </button>}
+                    {user && syncError && <p role="alert">{syncError}</p>}
                     <button
                       type="button"
                       onClick={() => speakGerman(lookupItem.german)}
