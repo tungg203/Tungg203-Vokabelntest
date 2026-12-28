@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadGroup, originalLesson, originals, type Group, type Lesson } from '@/lib/communication';
 import { activities } from '@/lib/scenes';
-import { supabase } from '@/lib/supabase';
+import { supabase, aiHeaders, exactAnswer } from '@/lib/supabase';
 
 type Props = {
   userId?: string;
@@ -233,8 +233,14 @@ function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, 
     setBusy(true);
     setError('');
     try {
+      if (!followUp && exactAnswer(answer,model)) {
+        setResult({status:'Đúng',score:1,feedback:'Khớp đáp án mẫu.',recommended_answer:model});
+        setPassed(true);
+        await onScore(1);
+        return;
+      }
       const res = await fetch('/api/grade', {
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:await aiHeaders(),
         body:JSON.stringify({activity: dialogue ? 'dialogue' : 'sentence', items:[{
           questionNumber:1, level:scene.level, type:activities[mode], topic:scene.topic,
           prompt, pattern:mode === 1 ? pattern : undefined,
@@ -242,7 +248,10 @@ function Exercise({ scene, mode, speak, busy, setBusy, onScore, onNext, review, 
           referenceAnswer:followUp ? undefined : model, userAnswer:answer.trim(),
         }]}),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        setError((await res.json()).error || 'Chưa chấm được. Hãy thử lại.');
+        return;
+      }
       const grade = (await res.json()).results?.[0];
       if (!grade || ![0,0.5,0.75,1].includes(grade.score) || typeof grade.feedback !== 'string' ||
         typeof grade.status !== 'string' || typeof grade.recommended_answer !== 'string' ||

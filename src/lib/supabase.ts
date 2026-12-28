@@ -8,3 +8,15 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '');
+
+export async function aiHeaders() {
+  const {data:{session}} = await supabase.auth.getSession();
+  const headers = new Headers({'Content-Type':'application/json'});
+  if (session) headers.set('Authorization','Bearer '+session.access_token);
+  return headers;
+}
+
+export function exactAnswer(answer:string, expected?:string) {
+  const clean = (s:string) => s.normalize('NFC').trim().replace(/\s+/g,' ');
+  return Boolean(expected && clean(answer) === clean(expected));
+}

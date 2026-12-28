@@ -5,7 +5,7 @@ import type { User } from '@supabase/supabase-js';
 import type { Attempt as TestHistoryItem, Bookmark } from '@/components/AccountMenu';
 import AuthBar from '@/components/AuthBar';
 import Communication from '@/components/Communication';
-import { supabase } from '@/lib/supabase';
+import { supabase, aiHeaders, exactAnswer } from '@/lib/supabase';
 
 type VocabItem = {
   id: number;
@@ -103,7 +103,7 @@ const LEVEL_CARD_STYLE: Record<string, { badge: string; frontBorder: string; bac
   },
 };
 
-const CHUNK_SIZE = 3;
+const CHUNK_SIZE = 10;
 
 export default function VokabelntestPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -345,7 +345,7 @@ export default function VokabelntestPage() {
     try {
       const res = await fetch('/api/vocab-lookup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await aiHeaders(),
         body: JSON.stringify({ query: q }),
       });
 
@@ -375,7 +375,7 @@ export default function VokabelntestPage() {
     try {
       const res = await fetch('/api/grammar-check', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await aiHeaders(),
         body: JSON.stringify({ text }),
       });
 
@@ -431,6 +431,14 @@ export default function VokabelntestPage() {
             feedback: 'Bạn đã bỏ trống câu này.',
             recommended_answer: refAnswer,
           };
+        } else if (exactAnswer(userAnswer, isLuecke ? q.expectedAnswer :
+            q.typeLabel === 'Dịch Đức – Việt' ? q.vocab.vietnamese :
+            q.typeLabel === 'Dịch Việt – Đức' ? [q.vocab.german, q.vocab.pos === 'Verben' ? q.vocab.form2 : '', q.vocab.form3]
+              .filter(v => v && v !== '-').join(', ') : undefined)) {
+          map[q.questionNumber] = {
+            questionNumber:q.questionNumber, status:'Đúng', score:1,
+            feedback:'Khớp đáp án mẫu.', recommended_answer:refAnswer,
+          };
         } else {
           answeredPayload.push({
             questionNumber: q.questionNumber,
@@ -451,7 +459,7 @@ export default function VokabelntestPage() {
 
         const res = await fetch('/api/grade', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: await aiHeaders(),
           body: JSON.stringify({ items: chunk }),
         });
 
@@ -467,10 +475,6 @@ export default function VokabelntestPage() {
 
         for (const item of data.results || []) {
           map[item.questionNumber] = item;
-        }
-
-        if (i + CHUNK_SIZE < answeredPayload.length) {
-          await new Promise((r) => setTimeout(r, 700));
         }
       }
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { aiError, generate, readBody, reserve } from '@/lib/gemini';
 
 const SCORE_MAP: Record<string, number> = {
   'Đúng': 1,
@@ -7,11 +8,9 @@ const SCORE_MAP: Record<string, number> = {
   'Sai': 0,
 };
 
-const MODELS = ['gemini-3.5-flash-lite'];
-const BATCH_SIZE = 5;
 
 const SYSTEM_PROMPT = [
-  'Bạn là giám khảo Vokabelntest tiếng Đức A1–B2 của Deutsch Clever.',
+  'Bạn là giám khảo Vokabelntest tiếng Đức A1–B2 của Tungg203.',
   'Chấm từng câu trả lời theo đúng 4 trạng thái:',
   '- "Đúng": Chính xác về nghĩa, từ vựng mục tiêu và ngữ pháp/mạo từ/dạng từ.',
   '- "Chấp nhận": Khác đáp án mẫu nhưng đúng nghĩa/ngữ cảnh, hoặc đúng từ nhưng thiếu/sai nhẹ mạo từ hoặc chia động từ ở câu đặt.',
@@ -40,73 +39,21 @@ const RESPONSE_SCHEMA = {
   required: ['results'],
 };
 
-async function callGeminiWithRetry(apiKey: string, payloadBody: unknown) {
-  let lastError = 'Gemini tạm thời quá tải (HTTP 503).';
-
-  for (const model of MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payloadBody),
-      });
-
-      const rawText = await res.text();
-
-      if (res.ok) {
-        if (!rawText) {
-          throw new Error(`Gemini (${model}) trả về body rỗng`);
-        }
-        return JSON.parse(rawText);
-      }
-
-      lastError = `Gemini HTTP ${res.status} (${model}): ${rawText || 'Không có nội dung lỗi'}`;
-
-      if ((res.status === 503 || res.status === 429) && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-        continue;
-      }
-
-      if (res.status === 503) {
-        break;
-      }
-
-      throw new Error(lastError);
-    }
-  }
-
-  throw new Error(lastError);
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: 'Thiếu GEMINI_API_KEY trong .env.local' },
-        { status: 500 }
-      );
-    }
-
-    let body: { items?: unknown; activity?: unknown };
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json(
-        { error: 'Dữ liệu gửi lên không phải JSON hợp lệ' },
-        { status: 400 }
-      );
-    }
-
-    const items = Array.isArray(body?.items) ? body.items : [];
+    const body=await readBody(req);
+    const items: {questionNumber:number;userAnswer:string;prompt:string}[] = Array.isArray(body?.items) ? body.items : [];
     const dialogue = body?.activity === 'dialogue';
     const practice = dialogue || body?.activity === 'sentence';
     if (practice && (items.length !== 1 || typeof items[0]?.userAnswer !== 'string'
       || !items[0].userAnswer.trim() || items[0].userAnswer.length > 500
       || JSON.stringify(items).length > 6000)) {
       return NextResponse.json({ error: 'Câu trả lời không hợp lệ.' }, { status: 400 });
+    }
+    if (items.length>10 || items.some(item=>!Number.isInteger(item?.questionNumber) ||
+      typeof item.userAnswer!=='string'||!item.userAnswer.trim()||item.userAnswer.length>1000||typeof item.prompt!=='string'||!item.prompt.trim()||
+      JSON.stringify(item).length>(practice?6000:3000))) {
+      return NextResponse.json({error:'Tối đa 10 câu mỗi nhóm. Hãy kiểm tra độ dài câu trả lời.'},{status:400});
     }
     const instructions = practice ? [
       SYSTEM_PROMPT,
@@ -120,21 +67,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rawResults: Array<{
-      questionNumber: number;
-      status: string;
-      feedback: string;
-      recommended_answer: string;
-    }> = [];
-
-    for (let i = 0; i < items.length; i += BATCH_SIZE) {
-      const chunk = items.slice(i, i + BATCH_SIZE);
-
-      const data = await callGeminiWithRetry(apiKey, {
+    const {id}=await reserve(req,practice?'communication':'grade');
+    const parsed=await generate(id,{
         system_instruction: { parts: [{ text: instructions }] },
-        contents: [{ role: 'user', parts: [{ text: JSON.stringify(chunk) }] }],
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(items) }] }],
         generationConfig: {
-          temperature: 0.2,
+          temperature: 0.2, maxOutputTokens:4096,
           responseMimeType: 'application/json',
           responseSchema: dialogue ? {
             ...RESPONSE_SCHEMA,
@@ -144,31 +82,12 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const modelText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (modelText) {
-        const parsed = JSON.parse(modelText);
-        if (dialogue && typeof parsed.nextTurn === 'string' && parsed.results?.[0]) {
-          parsed.results[0].nextTurn = parsed.nextTurn;
-        }
-        if (Array.isArray(parsed?.results)) {
-          rawResults.push(...parsed.results);
-        }
-      }
-
-      if (i + BATCH_SIZE < items.length) {
-        await new Promise((r) => setTimeout(r, 600));
-      }
-    }
-
-    const results = rawResults.map((r) => ({
-      ...r,
-      score: SCORE_MAP[r.status] ?? 0,
-    }));
-
-    return NextResponse.json({ results });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Lỗi chấm bài không xác định';
-    console.error('[/api/grade error]:', message);
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+    const results = items.map(item=>{
+      const answer=parsed.results?.find((r:{questionNumber:number})=>r.questionNumber===item.questionNumber);
+      if (!answer || !Object.prototype.hasOwnProperty.call(SCORE_MAP,answer.status) || typeof answer.feedback!=='string' ||
+        typeof answer.recommended_answer!=='string') throw new Error();
+      return {...answer,score:SCORE_MAP[answer.status],nextTurn:dialogue?parsed.nextTurn:undefined};
+    });
+    return NextResponse.json({results});
+  } catch(error) {return aiError(error)}
 }

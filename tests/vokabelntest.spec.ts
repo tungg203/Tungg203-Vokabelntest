@@ -46,18 +46,12 @@ test('Luồng Tạo đề mới, điều hướng câu và nộp bài chấm đi
   });
 
   await page.route('**/api/grade', async (route) => {
+    expect(route.request().postDataJSON().items.map((item:{questionNumber:number})=>item.questionNumber)).toEqual([2]);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         results: [
-          {
-            questionNumber: 1,
-            status: 'Đúng',
-            score: 1,
-            feedback: 'Dịch chính xác nghĩa từ vựng.',
-            recommended_answer: 'đơn đặt hàng',
-          },
           {
             questionNumber: 2,
             status: 'Chấp nhận',

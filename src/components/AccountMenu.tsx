@@ -181,6 +181,13 @@ export default function AccountMenu({ user, data }: { user: User; data: StudyDat
   const [section, setSection] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
+  const [admin,setAdmin] = useState<boolean|null>(null);
+  useEffect(()=>{
+    if(!open || admin!==null) return;
+    void supabase.rpc('ai_usage_admin').then(({data,error})=>{
+      if(!error) setAdmin(Boolean(data));
+    });
+  },[open,admin]);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -216,6 +223,7 @@ export default function AccountMenu({ user, data }: { user: User; data: StudyDat
         setOpen(false);
         dialog.current?.showModal();
       }}><span aria-hidden="true">{icon}</span>{title}</button>)}
+      {admin && <a className="block rounded-lg p-3 font-semibold text-blue-700 hover:bg-blue-50" href="/admin">Quản trị học tập</a>}
       <button className="border-t border-slate-200 text-red-700" onClick={async () => {
         try {
           const {error} = await supabase.auth.signOut({ scope: 'local' });
