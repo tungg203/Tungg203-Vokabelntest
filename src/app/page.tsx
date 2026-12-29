@@ -6,6 +6,7 @@ import type { Attempt as TestHistoryItem, Bookmark } from '@/components/AccountM
 import AuthBar from '@/components/AuthBar';
 import Communication from '@/components/Communication';
 import { supabase, aiHeaders, exactAnswer } from '@/lib/supabase';
+import { remember, studyRequest } from '@/lib/studyRequest';
 
 type VocabItem = {
   id: number;
@@ -129,6 +130,10 @@ export default function VokabelntestPage() {
 
   // State cho chế độ Tra cứu qua Gemini & tự lưu DB
   const [lookupQuery, setLookupQuery] = useState('');
+  const wordCache = useRef(new Map<string,VocabItem>());
+  const grammarCache = useRef(new Map<string,GrammarCheckResult>());
+  const [wordPreview,setWordPreview] = useState('');
+  const [grammarPreview,setGrammarPreview] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupItem, setLookupItem] = useState<VocabItem | null>(null);
   const [lookupDbStatus, setLookupDbStatus] = useState<'inserted' | 'exists' | null>(null);
@@ -192,6 +197,10 @@ export default function VokabelntestPage() {
     if (account.current !== id || [5,10,15,20].includes(size)) setCount([5,10,15,20].includes(size) ? size : 10);
     if (account.current === id) return;
     account.current = id;
+    grammarCache.current = new Map();
+    setGrammarInput('');
+    setGrammarResult(null);
+    setGrammarPreview('');
     request.current++;
     setMasteredWords([]);
     setTestHistory([]);
@@ -336,30 +345,31 @@ export default function VokabelntestPage() {
 
   const handleLookupWord = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const q = lookupQuery.trim();
+    const q = lookupQuery.trim().normalize('NFC').replace(/\s+/g,' ');
     if (!q || lookupLoading) return;
 
-    setLookupLoading(true);
     setErrorMsg('');
+    const key=q.toLowerCase();
+    const hit=wordCache.current.get(key);
+    if(hit){
+      setLookupItem(hit);
+      setLookupDbStatus('exists');
+      return;
+    }
+    setLookupItem(null);
+    setLookupLoading(true);
 
     try {
-      const res = await fetch('/api/vocab-lookup', {
-        method: 'POST',
-        headers: await aiHeaders(),
-        body: JSON.stringify({ query: q }),
-      });
-
-      const rawText = await res.text();
-      if (!rawText) throw new Error('Máy chủ trả về dữ liệu tra cứu rỗng.');
-      const data = JSON.parse(rawText);
-
-      if (!res.ok) throw new Error(data.error || 'Lỗi tra cứu từ');
+      const data = await studyRequest('/api/vocab-lookup',{query:q},setWordPreview);
+      if (!data.vocab?.german || !data.vocab.vietnamese) throw new Error('Từ điển chưa trả đủ dữ liệu.');
+      remember(wordCache.current,key,data.vocab);
       setLookupItem(data.vocab);
       setLookupDbStatus(data.dbStatus);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setLookupLoading(false);
+      setWordPreview('');
     }
   };
 
@@ -368,27 +378,30 @@ export default function VokabelntestPage() {
     const text = grammarInput.trim();
     if (!text || grammarLoading) return;
 
-    setGrammarLoading(true);
     setErrorMsg('');
     setCopiedCorrected(false);
+    const cache=grammarCache.current;
+    const hit=cache.get(text);
+    if(hit) {
+      setGrammarResult(hit);
+      return;
+    }
+    setGrammarResult(null);
+    setGrammarLoading(true);
 
     try {
-      const res = await fetch('/api/grammar-check', {
-        method: 'POST',
-        headers: await aiHeaders(),
-        body: JSON.stringify({ text }),
+      const data=await studyRequest('/api/grammar-check',{text},value=>{
+        if(cache===grammarCache.current) setGrammarPreview(value);
       });
-
-      const rawText = await res.text();
-      if (!rawText) throw new Error('Máy chủ trả về dữ liệu kiểm tra ngữ pháp rỗng.');
-      const data = JSON.parse(rawText);
-
-      if (!res.ok) throw new Error(data.error || 'Lỗi kiểm tra ngữ pháp');
+      if(cache!==grammarCache.current) return;
+      if(!data.corrected_text || !Array.isArray(data.errors)) throw new Error('Chưa nhận đủ kết quả.');
+      remember(cache,text,data);
       setGrammarResult(data);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setGrammarLoading(false);
+      setGrammarPreview('');
     }
   };
 
@@ -1057,6 +1070,7 @@ export default function VokabelntestPage() {
               <input
                 type="text"
                 value={lookupQuery}
+                readOnly={lookupLoading}
                 onChange={(e) => setLookupQuery(e.target.value)}
                 placeholder="Nhập từ tiếng Đức cần tra (vd: sich einigen, die Rückmeldung, vermeiden)..."
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
@@ -1070,6 +1084,7 @@ export default function VokabelntestPage() {
               </button>
             </form>
 
+            {wordPreview && <p role="status" className="rounded-xl bg-blue-50 p-4">{wordPreview}</p>}
             {lookupItem && (
               <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1155,6 +1170,7 @@ export default function VokabelntestPage() {
               <textarea
                 rows={4}
                 value={grammarInput}
+                readOnly={grammarLoading}
                 onChange={(e) => setGrammarInput(e.target.value)}
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -1171,7 +1187,7 @@ export default function VokabelntestPage() {
                   Mẹo: Nhấn <strong>Ctrl + Enter</strong> để kiểm tra nhanh
                 </span>
                 <div className="flex items-center gap-2">
-                  {grammarInput && (
+                  {grammarInput && !grammarLoading && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1195,6 +1211,7 @@ export default function VokabelntestPage() {
               </div>
             </form>
 
+            {grammarPreview && <p role="status" lang="de" className="whitespace-pre-wrap rounded-xl bg-blue-50 p-4">{grammarPreview}</p>}
             {grammarResult && (
               <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
                 {/* Trạng thái tổng quan */}
