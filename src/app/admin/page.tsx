@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
+import HealthPanel from './Health';
 import {supabase} from '@/lib/supabase';
 
 const labels = {grade:'Chấm đề',grammar:'Ngữ pháp',communication:'Giao tiếp',lookup:'Tra từ'};
@@ -41,6 +42,7 @@ export default function Admin() {
         {[[stats.users,'Tài khoản'],[stats.students,'Người nộp bài · 7 ngày'],[stats.minute+' / 15','Lượt AI · 60 giây'],[stats.today+' / 450','Lượt AI hôm nay']].map(([value,label])=>
           <div key={label} className="rounded-2xl bg-blue-100 p-4"><strong className="block text-2xl">{value}</strong>{label}</div>)}
       </div>
+      <HealthPanel/>
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="text-xl font-bold">Gemini · 7 ngày gần nhất</h2>
         {features.length===0 && <p>Chưa phát sinh lượt gọi AI.</p>}
