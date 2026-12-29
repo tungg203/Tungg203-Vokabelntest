@@ -1,0 +1,25 @@
+name: Website health
+on:
+  schedule:
+    - cron: '17 8 * * *'
+    - cron: '17 0-7,9-23 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/monitor.yml', 'scripts/monitor.mjs']
+permissions:
+  contents: read
+  id-token: write
+concurrency: site-health
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/monitor.mjs
+        env:
+          AI: ${{ github.event_name != 'schedule' || github.event.schedule == '17 8 * * *' }}
